@@ -5,6 +5,7 @@ import { K, neu, geh, reiter, knotenName, pfadText, vergl, SICHERHEIT } from './
 import { zahl, fmt, umrechnen, EINHEIT_WAHL } from './calc.js';
 import { MESSARTEN, POSITIONEN, posName, artenFuer, feldName, feldEinheit } from './messarten.js';
 import { diagnose, verlaeufe, sollwerte, messText, datum } from './diagnose.js';
+import { abhilfe, NACH_BEHEBEN } from './abhilfe.js';
 import { limitDef, STATUS_TEXT, NORMSTAND } from './limits.js';
 
 export const STUFEN = { 3: ['dringend', 'Dringend prüfen'], 2: ['auffaellig', 'Auffällig'], 1: ['info', 'Hinweis'], 0: ['messung', 'Messung prüfen'] };
@@ -24,7 +25,7 @@ export function befundKarte(b, offen) {
   return h`<article class="karte befund ${STUFEN[b.stufe][0]}"><p class="kopfzeile"><span class="marke ${STUFEN[b.stufe][0]}">${b.stufe >= 2 ? icon('warn') : icon('info')}${STUFEN[b.stufe][1]}</span><small>${MESSARTEN[b.typ].name} · ${b.wo} · ${datum(b.ts)}</small></p>
     <h3>${b.titel}</h3><p class="wert">${b.wert}</p>${b.vergleich ? h`<p class="leise">${b.vergleich}</p>` : ''}
     <div class="ort ${b.ort.klar ? 'klar' : ''}"><h4>Wo suchen?</h4><p>${b.ort.text}</p></div>
-    <details ${offen ? 'open' : ''}><summary>Ursachen und nächste Messungen</summary>${uliste('Mögliche Ursachen', b.ursachen)}${uliste('Als Nächstes', b.weiter)}
+    <details ${offen ? 'open' : ''}><summary>Was kann es sein, wie behebe ich es?</summary>${b.ursachen?.length ? h`<h4>Mögliche Ursachen und Behebung</h4><ul class="ursachen">${b.ursachen.map(u => { const a = abhilfe(u); return h`<li><b>${u}</b>${a ? h`<span>${icon('werkzeug')}${a}</span>` : ''}</li>`; })}</ul>` : ''}${uliste('Zum Eingrenzen als Nächstes messen', b.weiter)}${b.ursachen?.length ? h`<p class="vorsicht">${icon('warn')} ${NACH_BEHEBEN}</p>` : ''}
     ${lim.length ? h`<h4>Verwendete Vergleichswerte</h4><ul class="quellen">${lim.map(l => { const eigen = l.id in K.eigene; return h`<li>${l.name}: <b>${fmt(K.L[l.id])} ${l.einheit}</b> <span class="status ${eigen ? 'eigen' : l.status}">${STATUS_TEXT[eigen ? 'eigen' : l.status]}</span><br><small>${eigen ? 'Von dir geändert.' : l.quelle}</small></li>`; })}</ul>` : ''}</details></article>`;
 }
 

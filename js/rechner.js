@@ -3,6 +3,7 @@ import * as C from './calc.js';
 import { h, feld, icon } from './ui.js';
 import { K } from './kern.js';
 import { limitDef } from './limits.js';
+import { schaltungSeite } from './schaltung.js';
 
 const NETZ = { k: 'netz', name: 'Stromart', typ: 'select', opt: [['1', 'Wechselstrom (230 V)'], ['3', 'Drehstrom (400 V)'], ['dc', 'Gleichstrom']] };
 const MAT = { k: 'mat', name: 'Leitermaterial', typ: 'select', opt: [['cu', 'Kupfer'], ['al', 'Aluminium']] };
@@ -25,8 +26,7 @@ export const RECHNER = {
     r: e => C.querschnitt({ ...e, kappa: kap(e), alpha: K.L.alpha }), limit: 'duVerbraucher' },
   leiter: { name: 'Leiterwiderstand', info: 'aus Länge, Querschnitt und Temperatur', symbol: 'R',
     felder: () => [z('L', 'Leitungslänge (einfach)', 'm'), z('A', 'Querschnitt', 'mm²'), MAT, z('temp', 'Leitertemperatur', '°C', 20, { neg: true })], r: e => C.leiterwiderstand({ ...e, kappa: kap(e), alpha: K.L.alpha }) },
-  netz: { name: 'Reihe und Parallel', info: 'Gesamtwiderstand mehrerer Widerstände', symbol: 'R∥',
-    felder: () => [{ k: 'art', name: 'Schaltung', typ: 'select', opt: [['reihe', 'in Reihe'], ['parallel', 'parallel']] }, ...[1, 2, 3, 4, 5].map(i => z('r' + i, 'R' + i, 'Ω'))], r: e => C.widerstandsnetz({ art: e.art, liste: [e.r1, e.r2, e.r3, e.r4, e.r5] }) },
+  netz: { name: 'Widerstands-Schaltung', info: 'Widerstände in Reihe und parallel selbst zusammenbauen', symbol: 'R∥', seite: schaltungSeite },
   schrank: { name: 'Schrankerwärmung', info: 'Innentemperatur und Kühlbedarf', symbol: '°C',
     felder: () => [z('H', 'Höhe', 'mm', 2000), z('B', 'Breite', 'mm', 800), z('T', 'Tiefe', 'mm', 400), { k: 'aufstellung', name: 'Aufstellung', typ: 'select', opt: [['frei', 'frei stehend'], ['wand', 'an der Wand']] }, z('Pv', 'Verlustleistung im Schrank', 'W'), z('tu', 'Umgebungstemperatur', '°C', 25, { neg: true }), z('ti', 'Innen höchstens', '°C', K.L.tInnen, { neg: true })],
     r: e => C.schrankklima({ ...e, k: K.L.kSchrank }), limit: 'kSchrank' },
@@ -48,7 +48,7 @@ export function ergebnisHtml(a) {
 }
 
 export function seite(id, vor = {}) {
-  const r = RECHNER[id]; if (!r) return liste();
+  const r = RECHNER[id]; if (!r) return liste(); if (r.seite) return r.seite();
   const baue = e => r.felder(e).map(f => ({ ...f, wert: vor[f.k] ?? f.wert }));
   const l = r.limit && limitDef(r.limit);
   return { titel: r.name, zurueck: '#/rechner', html: h`<div class="zwei"><div><p class="leise">${r.info}</p><form id="rechnerform" class="felder" novalidate>${baue().map(feld)}</form></div><div id="erg"></div></div>

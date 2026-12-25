@@ -1,0 +1,78 @@
+// Behebung zu jeder möglichen Ursache aus diagnose.js. Die erste passende Regel zählt.
+// Der Selbsttest prüft, dass jede Ursache eine Behebung hat.
+const MESSEN = 'Messgerät, Messpunkt und Kontakt prüfen und die Messung wiederholen. Erst dann reparieren.';
+const PE = 'PE richtig auflegen, beschädigte Klemme oder Ader ersetzen. Bis dahin den Stromkreis abgeschaltet lassen.';
+const KLEMME = 'Klemme öffnen, Ader ansehen und bei Bedarf neu absetzen, dann mit dem Drehmoment laut Hersteller anziehen. Verfärbte Klemmen ersetzen.';
+const N = 'N wieder fest anschließen, beschädigte Klemme oder Ader ersetzen. Bis dahin die Verbraucher abgeschaltet lassen.';
+const EINTRAG = 'Angaben im Stromkreis richtigstellen, die App rechnet dann neu.';
+const NORMAL = 'Dann ist nichts zu reparieren. Halte den Grund in der Notiz fest.';
+
+const REGELN = [
+  [/^Hinweis:/, ''],
+  [/^In Dreieckschaltung/, 'Brücken im Klemmbrett entfernen und jede Wicklung einzeln messen. Ist eine offen, Klemme oder Brücke instand setzen oder den Motor tauschen bzw. neu wickeln lassen.'],
+  [/nicht verschaltet/, 'Brücken laut Typenschild und Schaltbild (Stern oder Dreieck) richtig setzen und festziehen, dann neu messen.'],
+  [/^(Leitung länger|PE-Querschnitt kleiner)/, 'Länge und Querschnitt nachmessen und im Stromkreis richtigstellen. Bleibt der Wert danach zu hoch, Klemmen prüfen oder die Leitung mit passendem Querschnitt ersetzen.'],
+  [/^Messleitungen oder Adern/, 'Zuerst die Messleitungen richtig anstecken und neu messen. Bleibt es dabei, Adern spannungsfrei nach Schaltplan richtig auflegen.'],
+  [/nachgeschalteter RCD/, 'Zuordnung klären und den richtigen RCD direkt an seinen Klemmen prüfen.'],
+  [/im Weg offen|^Sicherung, Schützpol/, 'Schaltstellung und Sicherungen prüfen. Bei ausgelöster Sicherung zuerst die Ursache beheben. Bleibt ein Kontakt trotz richtiger Schaltstellung offen, das Gerät tauschen.'],
+  [/^(Lockere Klemme oder Aderbruch|Aderbruch oder lockere Klemme|Klemme locker oder Ader)/, KLEMME + ' Gebrochene Ader ersetzen.'],
+  [/^Lockere Klemme im Außenleiter|Klemmstelle/, KLEMME],
+  [/^Einspeisung nur einphasig/, 'Einspeisebrücken mit dem Schaltplan vergleichen, falsche Brücken entfernen und alle drei Außenleiter richtig anschließen.'],
+  [/^TT-Netz/, 'Eine kleine Verschiebung kann im TT-Netz vorkommen. Erdungswiderstand und N-Strom messen, schlechte Erder oder Klemmen instand setzen.'],
+  [/Netzform im Stromkreis|eingetragen|eingetragene|stimmt nicht$/i, EINTRAG],
+  [/normal\)|dann normal|Absichtlich|kapazitive Ableitströme|Dreieckschaltung verdoppelt|^Reparatur oder Änderung/, NORMAL],
+  [/^(Messspitze|Messleitung|Messung|Messgerät|Stromzange|Prüfspannung|Zahlendreher|Falsches Kabel|Falsche Klemmen|Falsche Prüfstromform|Falsche Einstellung|Falsches IΔn|Nicht am Leitungsende|Unterschiedliche|Andere Messbedingungen|Werte|N-Bezug|Hin- und Rückleiter|Gemessenes Teil|Bauteil warm|Bei Stern oder Dreieck)/, MESSEN],
+  [/N nicht vom PE getrennt|N und PE|N-PE-Verbindung|N, PE/, 'Verbindung zwischen N und PE hinter der Aufteilung entfernen und beide getrennt auflegen. Die gewollte PEN-Aufteilung nicht verändern.'],
+  [/PEN-Leiter/, 'Sofort abschalten und die Zuleitung prüfen lassen. Liegt es vor dem Hausanschluss, den Netzbetreiber verständigen.'],
+  [/N eines anderen|N anderer|fremden N|N mit anderem|N auf falscher Schiene/, 'Jeden N seinem Stromkreis und seinem RCD zuordnen und an der richtigen Schiene auflegen.'],
+  [/^(N-Klemme|N-Verbindung|N verschoben|N-Potential)/, N],
+  [/N-Trennklemme/, 'N-Trennklemme schließen und auf festen Sitz prüfen.'],
+  [/N-Ader/, 'Beschädigte N-Ader ersetzen und Quetschstelle beseitigen.'],
+  [/Erdschluss|fließt über PE/, 'Abschnitte einzeln auftrennen, bis der Erdschluss weg ist, dann Ader oder Gerät in diesem Abschnitt ersetzen.'],
+  [/Erder|Erdung oder/, 'Erdungsanlage und Anschluss instand setzen, bei Bedarf Erder erweitern. Danach den Erdungswiderstand neu messen.'],
+  [/Haupterdungsschiene|Erdungsleitung/, 'Anschluss an der Haupterdungsschiene reinigen und festziehen, unterbrochene Leitung ersetzen.'],
+  [/Erdungsschraube/, 'Lack an der Kontaktstelle entfernen, Kontakt- oder Zahnscheibe einsetzen und gegen Korrosion schützen.'],
+  [/PE-Querschnitt/, 'Leitung nachmessen. Ist der PE wirklich zu dünn oder zu lang, Leitung mit passendem Querschnitt verlegen.'],
+  [/Parallelweg/, 'Meist kein Fehler. PE der Leitung einseitig abklemmen (spannungsfrei) und einzeln nachweisen, danach wieder auflegen.'],
+  [/PE|Schutzleiter/, PE],
+  [/Kabel gequetscht|Kabel komplett|Aderisolierung|Ader .*beschädigt|Aderbruch|Ader gebrochen|Ader unterbrochen/, 'Beschädigte Stelle freilegen und Leitung ersetzen oder fachgerecht verbinden. Ursache der Quetschung oder Hitze beseitigen.'],
+  [/Litzendrähtchen/, 'Abstehende Litzen entfernen, neue Aderendhülse pressen und Abstand zum Gehäuse herstellen.'],
+  [/Aderendhülse/, 'Ader abschneiden, neu abisolieren und passende Aderendhülse mit Presszange aufbringen.'],
+  [/klemmt auf der Isolierung/, 'Ader richtig abisolieren und neu auflegen, sodass nur das Kupfer geklemmt ist.'],
+  [/Feuchtigkeit|Verschmutzung|Schleichende/, 'Trocknen und reinigen, korrodierte Klemmen ersetzen. Dichtungen und Kabeleinführungen erneuern, damit nichts mehr eindringt.'],
+  [/Überspannungsableiter, Netzfilter/, 'SPD, Filter und Elektronik für die Messung abklemmen, danach unbedingt wieder anschließen.'],
+  [/verbindet die Leiter|noch angeschlossen/, 'Verbraucher für die Messung abklemmen und neu messen. Zu reparieren ist hier noch nichts.'],
+  [/Fehler im angeschlossenen Verbraucher|Isolationsfehler/, 'Verursacher durch einzelnes Abklemmen finden, Gerät reparieren oder tauschen. Vor dem Einschalten Isolation neu messen.'],
+  [/Bauteil hängt nur/, 'Bauteil abklemmen und allein messen, bei schlechtem Wert tauschen.'],
+  [/Ableitstr/, 'Verbraucher mit viel Ableitstrom auf mehrere RCD aufteilen und den RCD-Typ zu Umrichter oder Netzteil passend wählen.'],
+  [/Strangzuleitung|Zuleitung oder Klemme/, KLEMME + ' Unterbrochene Zuleitung ersetzen.'],
+  [/^Wicklung|Windungsschluss|Wicklungsfehler|Mehrere Wicklungen|Kurzschluss im Bauteil/, 'Direkt am Klemmbrett nachmessen. Bestätigt es sich, Motor oder Bauteil tauschen oder neu wickeln lassen.'],
+  [/Brücken im Klemmbrett|nicht verschaltet|Klemme oder Brücke/, 'Brücken laut Typenschild und Schaltbild (Stern oder Dreieck) richtig setzen und festziehen.'],
+  [/Brücke/, 'Falsche Brücke entfernen und Klemmleiste nach Klemmenplan richtigstellen.'],
+  [/vertauscht|getauscht|Zwei Klemmen führen|falsch angeschlossen|falscher Klemme/, 'Adern spannungsfrei nach Schaltplan richtig auflegen und die Beschriftung korrigieren.'],
+  [/verschlissen|Übergangswiderstand|kontakt .*defekt|Schützkontakt|Schützpol|Schaltkontakt|Schalterkontakt/i, KLEMME + ' Liegt es am Schaltkontakt, das Schaltgerät tauschen.'],
+  [/ausgelöst|Schutzgerät oder Hauptschalter aus/, 'Zuerst klären, warum ausgelöst wurde. Erst nach behobener Ursache wieder einschalten oder die Sicherung gleichwertig ersetzen.'],
+  [/im Weg offen|Messweg offen|Schalter offen/, 'Schaltstellung prüfen, für die Messung schließen. Bleibt der Kontakt offen, Gerät tauschen.'],
+  [/^Leitung |lange oder dünne|langer oder dünner|zu lang/, 'Leitung nachmessen und im Rechner prüfen. Reicht sie nicht, größeren Querschnitt oder kürzeren Weg wählen.'],
+  [/trägem Verhalten/, 'Schutzgerät mit passender Kennlinie einsetzen. Vorher prüfen, ob der Einschaltstrom des Verbrauchers das zulässt.'],
+  [/Stromkreis hängt gar nicht/, 'Zuordnung klären, Beschriftung korrigieren und den Stromkreis am richtigen RCD anschließen.'],
+  [/ohne Spannung oder nicht alle/, 'RCD nach dem Anschlussbild am Gerät anschließen, auch bei weniger Polen.'],
+  [/selektiv/, 'Typ am Gerät ablesen. Passt er nicht zum Plan, RCD gegen den richtigen Typ tauschen.'],
+  [/RCD/, 'RCD direkt an seinen Klemmen ohne Abgänge prüfen. Fällt er auch dort durch, tauschen.'],
+  [/Netzteil überlastet|Netzteil falsch/, 'Last am Netzteil verringern, Ausgangsspannung laut Datenblatt einstellen oder das Netzteil tauschen.'],
+  [/Kurzschluss in einem Abgang/, 'Abgänge einzeln abklemmen, bis die Spannung wiederkommt, dann den Kurzschluss in diesem Abgang beseitigen.'],
+  [/Rückspeisung durch einen Antrieb/, 'Bremswiderstand und Entkopplung der Versorgung nach Herstellerunterlage prüfen.'],
+  [/Netzspannung|Netzimpedanz|aus dem Netz|Einspeisung|Trafoanzapfung/, 'An der Einspeisung nachmessen. Ist es dort schon so, Netzbetreiber oder Anlagenverantwortlichen verständigen.'],
+  [/Rückspeisung|Restspannung/, 'Verbraucher abschalten und zuerst den fehlenden Außenleiter wiederherstellen.'],
+  [/Außenleiter fehlt/, 'Sicherungen, Schaltgeräte und Klemmen dieses Außenleiters der Reihe nach prüfen und das defekte Teil ersetzen.'],
+  [/Überlast|Zu viele Verbraucher/, 'Last verringern oder auf mehrere Stromkreise aufteilen. Antrieb auf Leichtgängigkeit prüfen. Kein größeres Schutzgerät einsetzen, ohne die Leitung nachzurechnen.'],
+  [/Ungleiche einphasige/, 'Einphasige Verbraucher gleichmäßiger auf L1, L2 und L3 verteilen.'],
+  [/Oberschwingungen|cos φ/, 'N-Belastung prüfen, Verbraucher aufteilen, bei Bedarf N-Querschnitt vergrößern oder Filter einsetzen.'],
+  [/Schirm oder|Weiterer Abgang/, 'Zuordnung der Leiter an der Schiene klären und nach Plan auflegen.'],
+  [/Parallel angeschlossene/, 'Parallele Bauteile einseitig abklemmen und neu messen.'],
+  [/Bauteil gealtert/, 'Bauteil ausbauen, allein messen und bei Abweichung gegen ein gleichwertiges tauschen.'],
+  [/Umbau oder Änderung/, 'Änderung mit dem Schaltplan vergleichen und Fehler daraus beheben.'],
+  [/Klemme|Übergangsstelle/, KLEMME]
+];
+export const abhilfe = u => REGELN.find(([r]) => r.test(u))?.[1];
+export const NACH_BEHEBEN = 'Vor der Arbeit freischalten und die fünf Sicherheitsregeln einhalten. Danach dieselbe Messung wiederholen und speichern.';

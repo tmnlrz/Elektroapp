@@ -126,19 +126,6 @@ export function leiterwiderstand({ L, A, kappa, temp = 20, alpha = 0.00393 }) {
   return { werte: { R, R20 }, ergebnisse, formeln, schritte, hinweise: ['L ist die einfache Leitungslänge. Klemmen und Übergänge sind nicht enthalten.'] };
 }
 
-export function widerstandsnetz({ art, liste }) {
-  const r = liste.filter(da);
-  if (r.length < 2) throw new RechenFehler('Bitte mindestens zwei Widerstände eingeben.');
-  r.forEach((x, i) => positiv({ [`R${i + 1}`]: x }));
-  const reihe = art === 'reihe';
-  const R = reihe ? r.reduce((a, b) => a + b, 0) : 1 / r.reduce((a, b) => a + 1 / b, 0);
-  return {
-    werte: { R }, ergebnisse: [{ name: 'Gesamtwiderstand', wert: R, einheit: 'Ω' }],
-    formeln: [reihe ? 'R = R1 + R2 + …' : '1/R = 1/R1 + 1/R2 + …'],
-    schritte: [reihe ? `R = ${r.map(x => fmt(x)).join(' + ')} = ${fmt(R)} Ω` : `R = 1 / (${r.map(x => '1/' + fmt(x)).join(' + ')}) = ${fmt(R)} Ω`], hinweise: []
-  };
-}
-
 // ---------- Spannungsfall ----------
 const duText = netz => netz === '3'
   ? { f: 'ΔU = √3 · L · I · cos φ / (κ · A)', k: W3, t: '√3', c: true }

@@ -13,7 +13,7 @@ const P = {
   suche: '<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>', mehr: '<path d="M4 6h16M4 12h16M4 18h16"/>', plus: '<path d="M12 4v16M4 12h16"/>', messen: '<path d="M4 17a8 8 0 1 1 16 0zM12 17l4-6"/>',
   schrank: '<path d="M5 3h14v17H5zM12 3v17M9 11h1M14 11h1M7 20v2M17 20v2"/>', maschine: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.9 2.9M15.500 15.500l2.900 2.900M5.600 18.400l2.900-2.900M15.500 8.500l2.900-2.900"/>',
   kreis: '<path d="M13 2 5 13h6l-1 9 8-12h-6z"/>', weg: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>', stift: '<path d="M4 20h4L20 8l-4-4L4 16z"/>', warn: '<path d="M12 3 2 21h20zM12 10v5M12 18v.5"/>',
-  ok: '<path d="m4 12 6 6L20 6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.5"/>', zurueck: '<path d="m15 4-8 8 8 8"/>', pfeil: '<path d="m9 4 8 8-8 8"/>', datei: '<path d="M6 2h8l5 5v15H6zM14 2v6h5"/>', laden: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>'
+  ok: '<path d="m4 12 6 6L20 6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.5"/>', zurueck: '<path d="m15 4-8 8 8 8"/>', pfeil: '<path d="m9 4 8 8-8 8"/>', datei: '<path d="M6 2h8l5 5v15H6zM14 2v6h5"/>', werkzeug: '<path d="M14.500 6.500a4 4 0 0 1 5-3.800l-2.500 2.500 1.800 1.800 2.500-2.500a4 4 0 0 1-5.300 4.800L8 17.300a2 2 0 0 1-3-2.800z"/>', laden: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>'
 };
 export const icon = n => roh(`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`);
 
