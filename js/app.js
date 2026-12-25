@@ -1,7 +1,7 @@
 // Einstieg: Navigation, Startseite, Suche, Einstellungen.
 import * as db from './db.js';
 import { h, icon, meldung, leer, frage, dialog, ladeHerunter, groesse, eingabe } from './ui.js';
-import { K, neu, geh, ladeGrenzwerte, knotenName, pfadText } from './kern.js';
+import { K, neu, geh, ladeGrenzwerte, knotenName, pfadText, VERSION } from './kern.js';
 import { zahl, fmt } from './calc.js';
 import { LIMITS, STATUS_TEXT, NORMSTAND } from './limits.js';
 import { MESSARTEN } from './messarten.js';
@@ -60,7 +60,7 @@ async function mehr(tab) {
   if (tab === 'info') return { titel: 'Sicherheit und Quellen', zurueck, html: h`<section class="karte"><h2>Was die Diagnose kann und was nicht</h2><ul><li>Sie vergleicht deine Messwerte untereinander und mit den eingestellten Werten.</li><li>Sie nennt mögliche Ursachen und sinnvolle nächste Messungen.</li><li>Eine Auffälligkeit ist ein Hinweis, keine Fehlerbestätigung.</li><li>„Nichts auffällig“ ist keine Freigabe und ersetzt keinen Prüfbefund.</li><li>Wenn der Ort aus den Messungen nicht bestimmbar ist, steht das dabei.</li></ul></section>
       <section class="karte"><h2>Fünf Sicherheitsregeln</h2><ol><li>Freischalten</li><li>Gegen Wiedereinschalten sichern</li><li>Spannungsfreiheit feststellen</li><li>Erden und kurzschließen</li><li>Benachbarte, unter Spannung stehende Teile abdecken oder abschranken</li></ol></section>
       <section class="karte"><h2>Normen</h2><p>${NORMSTAND}</p><p>Bei jedem Grenzwert steht die Quelle dabei. Der Normtext selbst wurde nicht eingesehen.</p><a class="k2" href="#/mehr/grenzwerte">Grenzwerte und Quellen</a></section>` };
-  return { titel: 'Mehr', html: h`<ul class="zeilen menue">${[['grenzwerte', 'Grenzwerte', 'Werte und Quellen ansehen oder ändern', 'messen'], ['daten', 'Daten sichern', 'Export, Import, Speicher', 'laden'], ['installieren', 'App installieren', 'auf Handy und PC', 'plus'], ['info', 'Sicherheit und Quellen', 'Was die Diagnose kann', 'info']].map(([a, b, c, i]) => h`<li><a href="#/mehr/${a}">${icon(i)}<span><b>${b}</b><small>${c}</small></span></a></li>`)}<li><button data-a="beispiel">${icon('projekte')}<span><b>Beispielprojekt laden</b><small>erfundene Daten zum Ausprobieren</small></span></button></li></ul><p class="leise">Elektro-App 1.0</p>` };
+  return { titel: 'Mehr', html: h`<ul class="zeilen menue">${[['grenzwerte', 'Grenzwerte', 'Werte und Quellen ansehen oder ändern', 'messen'], ['daten', 'Daten sichern', 'Export, Import, Speicher', 'laden'], ['installieren', 'App installieren', 'auf Handy und PC', 'plus'], ['info', 'Sicherheit und Quellen', 'Was die Diagnose kann', 'info']].map(([a, b, c, i]) => h`<li><a href="#/mehr/${a}">${icon(i)}<span><b>${b}</b><small>${c}</small></span></a></li>`)}<li><button data-a="beispiel">${icon('projekte')}<span><b>Beispielprojekt laden</b><small>erfundene Daten zum Ausprobieren</small></span></button></li></ul><p class="leise">Elektro-App Version ${VERSION}</p>` };
 }
 async function einspielen(datei) {
   try {
@@ -93,7 +93,7 @@ async function zeige() {
   s ||= { titel: 'Nicht gefunden', html: leer('Diesen Eintrag gibt es nicht mehr.', h`<a class="k2" href="#/">Zum Start</a>`) };
   const y = scrollY, reiterX = document.querySelector('.reiter')?.scrollLeft || 0, bereich = BEREICH[weg] ?? weg;
   document.title = `${s.titel} – Elektro-App`;
-  $('kopf').innerHTML = h`${s.zurueck ? h`<a class="zurueck" href="${s.zurueck}" aria-label="Zurück">${icon('zurueck')}</a>` : ''}<div><h1>${s.titel}</h1>${s.unter ? h`<p>${s.unter}</p>` : ''}</div>`.s;
+  $('kopf').innerHTML = h`${s.zurueck ? h`<a class="zurueck" href="${s.zurueck}" aria-label="Zurück">${icon('zurueck')}</a>` : ''}<div><h1>${s.titel}</h1>${s.unter ? h`<p>${s.unter}</p>` : ''}</div><span class="version">v${VERSION}</span>`.s;
   $('nav').innerHTML = h`<a class="logo" href="#/">${icon('kreis')}Elektro-App</a>${NAV.map(([z, t, i]) => h`<a href="#/${z}" ${z === bereich ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`)}`.s;
   $('inhalt').innerHTML = s.html.s; s.nach?.($('inhalt'));
   const r = document.querySelector('.reiter'); if (r) { r.scrollLeft = reiterX; const a = r.querySelector('[aria-current]'); if (a && (a.offsetLeft < r.scrollLeft || a.offsetLeft + a.offsetWidth > r.scrollLeft + r.clientWidth)) r.scrollLeft = a.offsetLeft - 20; }

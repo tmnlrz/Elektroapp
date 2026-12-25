@@ -3,6 +3,8 @@ import { limitWerte } from './limits.js';
 import { einstellung } from './db.js';
 import { h } from './ui.js';
 
+// Versionsnummer: steht oben rechts in der App. Muss zu VERSION in sw.js passen (der Selbsttest prüft das).
+export const VERSION = '1.1';
 export const K = { eigene: {}, L: limitWerte() };
 export async function ladeGrenzwerte() { K.eigene = await einstellung('grenzwerte') || {}; K.L = limitWerte(K.eigene); }
 export const neu = () => dispatchEvent(new Event('app-neu'));
