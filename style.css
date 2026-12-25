@@ -123,3 +123,10 @@ dialog { width: min(720px, calc(100vw - 20px)); max-height: calc(100dvh - 20px);
 @media (max-width: 560px) { .held svg { position: absolute; right: -150px; opacity: .28; } }
 @media (min-width: 560px) { .startkacheln { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 900px) { .lang { display: inline; } .kurzname { display: none; } #kopf.start > div { visibility: hidden; } .held { padding: 24px 28px; min-height: 170px; } .held h1 { font-size: 38px; } .held h1::before { height: 36px; } .held svg { height: 150px; } .startkachel { min-height: 112px; padding: 18px 22px; } .startkachel .ic:first-child { width: 46px; height: 46px; } .startkachel b { font-size: 20px; } .startzwei { grid-template-columns: 1.4fr 1fr; align-items: start; } .startzwei .schnell { grid-template-columns: 1fr 1fr; } }
+/* Wo bin ich? Aktiver Bereich schwarz markiert */
+@media (max-width: 899px) {
+  #nav { gap: 4px; padding: 5px 6px calc(5px + env(safe-area-inset-bottom)); background: #18233b; } #nav a { position: relative; min-height: 56px; border-radius: 12px; }
+  #nav a[aria-current] { background: #000; color: #fff; } #nav a[aria-current] .ic { stroke-width: 2.6; } #nav a[aria-current]::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: var(--akzent); }
+}
+@media (min-width: 900px) { #nav a[aria-current] { background: #000; color: #fff; box-shadow: inset 4px 0 0 var(--akzent); } }
+@media (forced-colors: active) { #nav a[aria-current] { outline: 2px solid; } }
