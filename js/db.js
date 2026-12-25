@@ -97,7 +97,7 @@ export function pruefeImport(text) {
     d[s] = filter(j.daten[s] || [], x => istObj(x) && typeof x.id === 'string' && x.id !== '');
   }
   const pids = new Set(d.projekte.map(p => p.id)), kids = new Set(d.knoten.map(k => k.id));
-  for (const s of Object.keys(INDEX)) d[s] = filter(d[s], x => pids.has(x.projektId));
+  for (const s of Object.keys(INDEX)) d[s] = filter(d[s], x => pids.has(x.projektId) || (s === 'dateien' && x.plan === true && !x.projektId));
   d.messungen = filter(d.messungen, m => MESSARTEN[m.typ] && kids.has(m.kreisId) && Number.isFinite(m.ts));
   for (const m of d.messungen) {
     m.extra = istObj(m.extra) ? m.extra : {};

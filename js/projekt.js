@@ -45,7 +45,7 @@ const zaehle = (e, art) => e.filter(x => x.art === art).length;
 
 export async function projektListe() {
   const [p, kn] = await Promise.all([db.alle('projekte'), db.alle('knoten')]); p.sort((a, b) => b.geaendert - a.geaendert); const offen = p.filter(x => !x.fertig), fertig = p.filter(x => x.fertig).sort((a, b) => b.fertig - a.fertig);
-  return { titel: 'Projekte', html: h`<button class="k1 voll" data-a="projekt">${icon('plus')}Neues Projekt</button><a class="suchknopf" href="#/suche">${icon('suche')}Alles durchsuchen …</a>${p.length ? h`<h2>In Arbeit</h2>${offen.length ? h`<div class="kacheln breit">${offen.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Gerade ist nichts in Arbeit.</p>`}<h2>Fertig</h2>${fertig.length ? h`<div class="kacheln breit">${fertig.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Hier landen Projekte, die du als fertig ablegst.</p>`}` : leer('Noch kein Projekt.', h`<button class="k2" data-a="beispiel">Beispielprojekt ansehen</button>`)}` };
+  return { titel: 'Projekte', zurueck: '#/schrankbau', html: h`<button class="k1 voll" data-a="projekt">${icon('plus')}Neues Projekt</button><a class="suchknopf" href="#/suche">${icon('suche')}Alles durchsuchen …</a>${p.length ? h`<h2>In Arbeit</h2>${offen.length ? h`<div class="kacheln breit">${offen.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Gerade ist nichts in Arbeit.</p>`}<h2>Fertig</h2>${fertig.length ? h`<div class="kacheln breit">${fertig.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Hier landen Projekte, die du als fertig ablegst.</p>`}` : leer('Noch kein Projekt.', h`<button class="k2" data-a="beispiel">Beispielprojekt ansehen</button>`)}` };
 }
 export const projektKachel = (p, kn) => { const n = a => kn.filter(k => k.projektId === p.id && k.art === a).length, s = n('schrank'), k = n('kreis'); return h`<a class="kachel projekt" href="#/p/${p.id}"><b>${p.name}</b>${p.fertig ? h`<span class="marke ok">${icon('ok')}fertig seit ${datum(p.fertig)}</span>` : ''}<small>${[p.kunde, p.ort].filter(Boolean).join(', ')}</small><small>${s} ${s === 1 ? 'Schrank' : 'Schränke'} · ${k} ${k === 1 ? 'Stromkreis' : 'Stromkreise'} · ${datum(p.geaendert)}</small></a>`; };
 
@@ -85,18 +85,18 @@ function waermeHtml(k, ei) {
 // ---------- Notizen und Dokumente ----------
 const notizenHtml = (no, kn, pid) => h`<button class="k1 voll" data-a="notiz" data-pid="${pid}">${icon('plus')}Neue Notiz</button>${no.length ? h`<div class="notizen">${[...no].sort((a, b) => b.geaendert - a.geaendert).map(n => h`<article class="karte"><h3>${n.titel || 'Notiz'}</h3><p class="text">${n.text}</p><p class="leise">${datum(n.geaendert)}${n.knotenId ? ` · ${pfadText(kn, kn.find(k => k.id === n.knotenId))}` : ''}</p><div class="knopfreihe"><button class="k3" data-a="notiz" data-id="${n.id}" data-pid="${pid}">${icon('stift')}Ändern</button><button class="kWeg" data-a="notizLoeschen" data-id="${n.id}">${icon('weg')}Löschen</button></div></article>`)}</div>` : leer('Noch keine Notizen.')}`;
 const BILD = /^image\/(png|jpe?g|webp|gif)$/;
-const dateienHtml = (da, pid) => h`<label class="k1 voll datei">${icon('plus')}Foto, PDF oder Datei hinzufügen<input type="file" id="datei" multiple></label>${da.length ? h`<ul class="zeilen dateien">${[...da].sort((a, b) => b.erstellt - a.erstellt).map(d => h`<li><button class="vorschau" data-a="dateiAuf" data-id="${d.id}">${BILD.test(d.mime) ? h`<img alt="" data-bild="${d.id}">` : icon('datei')}<span><b>${d.name}</b><small>${groesse(d.groesse)} · ${datum(d.erstellt)}</small></span></button><button class="nurIcon" data-a="dateiLaden" data-id="${d.id}" aria-label="${d.name} herunterladen">${icon('laden')}</button><button class="nurIcon" data-a="dateiWeg" data-id="${d.id}" aria-label="${d.name} löschen">${icon('weg')}</button></li>`)}</ul>` : leer('Noch keine Dokumente. Am Handy kannst du hier direkt ein Foto machen.')}`;
+const dateienHtml = (da, pid) => h`<label class="k1 voll datei">${icon('plus')}Foto, PDF oder Datei hinzufügen<input type="file" id="datei" multiple></label>${da.length ? h`<ul class="zeilen dateien">${[...da].sort((a, b) => b.erstellt - a.erstellt).map(d => h`<li><button class="vorschau" data-a="dateiAuf" data-id="${d.id}">${BILD.test(d.mime) ? h`<img alt="" data-bild="${d.id}">` : icon('datei')}<span><b>${d.name}</b><small>${d.plan ? 'Schaltplan · ' : ''}${groesse(d.groesse)} · ${datum(d.erstellt)}</small></span></button><button class="nurIcon" data-a="dateiLaden" data-id="${d.id}" aria-label="${d.name} herunterladen">${icon('laden')}</button><button class="nurIcon" data-a="planAendern" data-id="${d.id}" aria-label="${d.name} ändern oder löschen">${icon('stift')}</button></li>`)}</ul>` : leer('Noch keine Dokumente. Am Handy kannst du hier direkt ein Foto machen.')}`;
+export async function dateienSpeichern(l, felder, eins = 'Dokument', viele = 'Dokumente', danach) {
+  try { const zuGross = l.filter(x => x.size > 50 * 1048576), gut = l.filter(x => x.size <= 50 * 1048576);
+    let neuD = []; if (gut.length) neuD = await db.speichere('dateien', gut.map(x => ({ knotenId: '', ...felder, name: x.name, mime: x.type, groesse: x.size, blob: x.slice(0, x.size, x.type) })));
+    if (zuGross.length) meldung(`Zu groß (über 50 MB): ${zuGross.map(x => x.name).join(', ')}`, true); else meldung(gut.length === 1 ? `${eins} gespeichert` : `${gut.length} ${viele} gespeichert`); if (!danach?.(neuD)) neu();
+  } catch (x) { meldung(x.name === 'QuotaExceededError' ? 'Der Speicher des Browsers ist voll. Es wurde nichts gespeichert.' : 'Speichern fehlgeschlagen: ' + x.message, true); }
+}
 let urls = [];
 function dateiHandler(el, pid, da) {
   urls.forEach(URL.revokeObjectURL); urls = [];
   for (const i of el.querySelectorAll('[data-bild]')) { const u = URL.createObjectURL(da.find(d => d.id === i.dataset.bild).blob); urls.push(u); i.src = u; }
-  el.querySelector('#datei').onchange = async e => {
-    const l = [...e.target.files]; if (!l.length) return;
-    try { const zuGross = l.filter(x => x.size > 50 * 1048576), gut = l.filter(x => x.size <= 50 * 1048576);
-      if (gut.length) await db.speichere('dateien', gut.map(x => ({ projektId: pid, knotenId: '', name: x.name, mime: x.type, groesse: x.size, blob: x.slice(0, x.size, x.type) })));
-      if (zuGross.length) meldung(`Zu groß (über 50 MB): ${zuGross.map(x => x.name).join(', ')}`, true); else meldung(gut.length === 1 ? 'Dokument gespeichert' : `${gut.length} Dokumente gespeichert`); neu();
-    } catch (x) { meldung(x.name === 'QuotaExceededError' ? 'Der Speicher des Browsers ist voll. Das Dokument wurde nicht gespeichert.' : 'Speichern fehlgeschlagen: ' + x.message, true); }
-  };
+  el.querySelector('#datei').onchange = e => { const l = [...e.target.files]; if (l.length) dateienSpeichern(l, { projektId: pid }); };
 }
 
 // ---------- Aktionen ----------
