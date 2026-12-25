@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Elektro-App (Vorabversion)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#17191c;color:#f2f3f4;font:17px/1.45 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:16px 16px 60px}h1{font-size:26px;margin:4px 0}h1 b{color:#ff8a1f}h2{font-size:20px;margin:22px 0 8px}
+.info{background:#2a2117;border-left:4px solid #ff8a1f;padding:10px 14px;border-radius:8px;font-size:15px}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}button{min-height:54px;border:0;border-radius:12px;background:#2b2f35;color:#fff;font:600 17px system-ui;padding:8px 16px}
+button.an{background:#ff8a1f;color:#17191c}form{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+label{display:block;font-size:14px;color:#c4c8ce}input,select{display:block;width:100%;min-height:52px;margin-top:4px;border:1px solid #4a5059;border-radius:10px;background:#22252a;color:#fff;font-size:18px;padding:8px 12px}
+.k{background:#22252a;border-radius:12px;padding:14px 16px;margin:12px 0;border-left:5px solid #6b727c}.s3{border-color:#ff5a4d}.s2{border-color:#ff8a1f}
+.k h3{margin:0 0 6px;font-size:18px}.k p{margin:4px 0}.k ul{margin:4px 0 8px;padding-left:20px}.g{color:#c4c8ce;font-size:15px}.big{font-size:22px;font-weight:700}
+</style></head><body><main>
+<h1>Elektro-<b>App</b></h1><p class="g">Vorabversion: Rechner und Messcheck. Speichert noch nichts.</p>
+<nav><button id="b1" class="an">Rechner</button><button id="b2">Messcheck</button></nav>
+<section id="s1"><label>Rechnung<select id="art"></select></label><br><form id="f1"></form><div id="e1"></div></section>
+<section id="s2" hidden><p class="info">Ein Befund ist nur ein Hinweis, keine Fehlerbestätigung und keine Freigabe. Grenzwerte sind zum Teil nicht im Normtext geprüft.</p>
+<h2>Stromkreis</h2><form id="fk"></form><h2>Messung</h2><label>Messart<select id="typ"></select></label><br><form id="f2"></form><div id="e2"></div></section>
+</main><script>
+const calc = (() => {
+// Rechenkern: reine Funktionen ohne Oberfläche.
+// Jede Rechnung liefert { werte:{}, ergebnisse:[{name,wert,einheit}], formeln:[], schritte:[], hinweise:[] }
+// oder wirft einen RechenFehler mit deutscher Meldung.
+
+class RechenFehler extends Error {}
+const W3 = Math.sqrt(3);
+
+// Deutsche Eingabe: Komma ist Dezimalzeichen, ein einzelner Punkt auch.
+function zahl(text) {
+  if (typeof text === 'number') return text;
+  let s = String(text ?? '').trim().replace(/[\s\u00a0\u202f]/g, '');
+  if (!s) return NaN;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
+}
+
+function fmt(n, stellen = 4) {
+  if (n === Infinity) return '∞';
+  if (!Number.isFinite(n)) return '–';
+  if (n === 0) return '0';
+  const a = Math.abs(n);
+  if (a >= 1e9 || a < 1e-6) return n.toExponential(3).replace('.', ',').replace('e', ' · 10^').replace('+', '');
+  const ganz = Math.floor(Math.log10(a)) + 1;
+  return n.toLocaleString('de-AT', { maximumFractionDigits: Math.max(0, Math.min(10, stellen - ganz)), useGrouping: a >= 10000 });
+}
+
+const da = x => x !== undefined && x !== null && !Number.isNaN(x);
+function positiv(o) {
+  for (const [name, w] of Object.entries(o)) {
+    if (!da(w)) throw new RechenFehler(`Bitte ${name} eingeben.`);
+    if (!(w > 0) || !Number.isFinite(w)) throw new RechenFehler(`${name} muss größer als 0 sein.`);
+  }
+}
+function pruefCos(c) {
+  if (!da(c)) throw new RechenFehler('Bitte cos φ eingeben.');
+  if (!(c > 0 && c <= 1)) throw new RechenFehler('cos φ muss zwischen 0 und 1 liegen.');
+}
+
+// ---------- Ohmsches Gesetz: genau zwei von U, I, R, P ----------
+function ohm(e) {
+  const g = ['U', 'I', 'R', 'P'].filter(k => da(e[k]));
+  if (g.length !== 2) throw new RechenFehler(g.length < 2 ? 'Bitte zwei Werte eingeben, der Rest wird berechnet.' : 'Bitte nur zwei Werte eingeben und die anderen leer lassen.');
+  positiv(Object.fromEntries(g.map(k => [k, e[k]])));
+  let { U, I, R, P } = e;
+  const f = [], s = [];
+  const r = (formel, schritt) => { f.push(formel); s.push(schritt); };
+  switch (g.join('')) {
+    case 'UI': R = U / I; P = U * I;
+      r('R = U / I', `R = ${fmt(U)} V / ${fmt(I)} A = ${fmt(R)} Ω`);
+      r('P = U · I', `P = ${fmt(U)} V · ${fmt(I)} A = ${fmt(P)} W`); break;
+    case 'UR': I = U / R; P = U * U / R;
+      r('I = U / R', `I = ${fmt(U)} V / ${fmt(R)} Ω = ${fmt(I)} A`);
+      r('P = U² / R', `P = (${fmt(U)} V)² / ${fmt(R)} Ω = ${fmt(P)} W`); break;
+    case 'UP': I = P / U; R = U * U / P;
+      r('I = P / U', `I = ${fmt(P)} W / ${fmt(U)} V = ${fmt(I)} A`);
+      r('R = U² / P', `R = (${fmt(U)} V)² / ${fmt(P)} W = ${fmt(R)} Ω`); break;
+    case 'IR': U = R * I; P = I * I * R;
+      r('U = R · I', `U = ${fmt(R)} Ω · ${fmt(I)} A = ${fmt(U)} V`);
+      r('P = I² · R', `P = (${fmt(I)} A)² · ${fmt(R)} Ω = ${fmt(P)} W`); break;
+    case 'IP': U = P / I; R = P / (I * I);
+      r('U = P / I', `U = ${fmt(P)} W / ${fmt(I)} A = ${fmt(U)} V`);
+      r('R = P / I²', `R = ${fmt(P)} W / (${fmt(I)} A)² = ${fmt(R)} Ω`); break;
+    case 'RP': U = Math.sqrt(P * R); I = Math.sqrt(P / R);
+      r('U = √(P · R)', `U = √(${fmt(P)} W · ${fmt(R)} Ω) = ${fmt(U)} V`);
+      r('I = √(P / R)', `I = √(${fmt(P)} W / ${fmt(R)} Ω) = ${fmt(I)} A`); break;
+  }
+  const alle = { U: [U, 'V', 'Spannung U'], I: [I, 'A', 'Strom I'], R: [R, 'Ω', 'Widerstand R'], P: [P, 'W', 'Leistung P'] };
+  return {
+    werte: { U, I, R, P }, formeln: f, schritte: s,
+    ergebnisse: Object.keys(alle).filter(k => !g.includes(k)).map(k => ({ name: alle[k][2], wert: alle[k][0], einheit: alle[k][1] })),
+    hinweise: ['Gilt für Gleichstrom und rein ohmsche Last.']
+  };
+}
+
+// ---------- Leistung DC / 1~ / 3~ ----------
+// eta (0..1] optional: P ist dann die abgegebene (mechanische) Leistung.
+function leistung({ netz, gesucht, U, I, P, cos = 1, eta = 1 }) {
+  if (netz === 'dc') cos = 1; else pruefCos(cos);
+  if (!da(eta)) eta = 1;
+  if (!(eta > 0 && eta <= 1)) throw new RechenFehler('Der Wirkungsgrad muss zwischen 0 und 100 % liegen.');
+  const k = netz === '3' ? W3 : 1;
+  const kT = netz === '3' ? '√3 · ' : '', cT = netz === 'dc' ? '' : ' · cos φ', eT = eta < 1 ? ' · η' : '';
+  const kZ = kT, cZ = netz === 'dc' ? '' : ` · ${fmt(cos)}`, eZ = eta < 1 ? ` · ${fmt(eta)}` : '';
+  let formel, schritt;
+  if (gesucht === 'P') { positiv({ 'Spannung U': U, 'Strom I': I });
+    P = k * U * I * cos * eta; formel = `P = ${kT}U · I${cT}${eT}`;
+    schritt = `P = ${kZ}${fmt(U)} V · ${fmt(I)} A${cZ}${eZ} = ${fmt(P)} W`;
+  } else if (gesucht === 'I') { positiv({ 'Leistung P': P, 'Spannung U': U });
+    I = P / (k * U * cos * eta); formel = `I = P / (${kT}U${cT}${eT})`;
+    schritt = `I = ${fmt(P)} W / (${kZ}${fmt(U)} V${cZ}${eZ}) = ${fmt(I)} A`;
+  } else { positiv({ 'Leistung P': P, 'Strom I': I });
+    U = P / (k * I * cos * eta); formel = `U = P / (${kT}I${cT}${eT})`;
+    schritt = `U = ${fmt(P)} W / (${kZ}${fmt(I)} A${cZ}${eZ}) = ${fmt(U)} V`;
+  }
+  const formeln = [formel], schritte = [schritt];
+  const Pzu = P / eta, S = k * U * I, Q = Math.sqrt(Math.max(0, S * S - Pzu * Pzu));
+  const erg = [{ P: { name: eta < 1 ? 'Abgegebene Leistung P' : 'Wirkleistung P', wert: P, einheit: 'W' }, I: { name: 'Strom I', wert: I, einheit: 'A' }, U: { name: netz === '3' ? 'Spannung U (Leiter–Leiter)' : 'Spannung U', wert: U, einheit: 'V' } }[gesucht]];
+  if (eta < 1) { formeln.push('Pzu = P / η'); schritte.push(`Pzu = ${fmt(P)} W / ${fmt(eta)} = ${fmt(Pzu)} W`); erg.push({ name: 'Aufgenommene Leistung Pzu', wert: Pzu, einheit: 'W' }); }
+  if (netz !== 'dc') {
+    formeln.push(`S = ${kT}U · I`, 'Q = √(S² − P²)');
+    schritte.push(`S = ${kZ}${fmt(U)} V · ${fmt(I)} A = ${fmt(S)} VA`, `Q = √(${fmt(S)}² − ${fmt(Pzu)}²) = ${fmt(Q)} var`);
+    erg.push({ name: 'Scheinleistung S', wert: S, einheit: 'VA' }, { name: 'Blindleistung Q', wert: Q, einheit: 'var' });
+  }
+  const hinweise = [];
+  if (netz === '3') hinweise.push('U ist die Spannung zwischen zwei Außenleitern (z. B. 400 V). Gilt für symmetrische Last.');
+  if (eta < 1) hinweise.push('P ist die abgegebene Leistung, z. B. laut Motor-Typenschild.');
+  return { werte: { P, I, U, S, Q, Pzu }, ergebnisse: erg, formeln, schritte, hinweise };
+}
+
+const kappaBei = (kappa20, temp, alpha) => kappa20 / (1 + alpha * (temp - 20));
+
+// ---------- Leiterwiderstand ----------
+function leiterwiderstand({ L, A, kappa, temp = 20, alpha = 0.00393 }) {
+  positiv({ 'Länge': L, 'Querschnitt': A, 'Leitfähigkeit': kappa });
+  if (!Number.isFinite(temp) || temp < -50 || temp > 250) throw new RechenFehler('Bitte eine Leitertemperatur zwischen −50 und 250 °C eingeben.');
+  const R20 = L / (kappa * A), R = R20 * (1 + alpha * (temp - 20));
+  const formeln = ['R20 = L / (κ · A)'], schritte = [`R20 = ${fmt(L)} m / (${fmt(kappa)} · ${fmt(A)} mm²) = ${fmt(R20)} Ω`];
+  const ergebnisse = [{ name: temp === 20 ? 'Widerstand bei 20 °C' : `Widerstand bei ${fmt(temp)} °C`, wert: R, einheit: 'Ω' }];
+  if (temp !== 20) {
+    formeln.push('R = R20 · (1 + α · (T − 20 °C))');
+    schritte.push(`R = ${fmt(R20)} Ω · (1 + ${fmt(alpha)} · (${fmt(temp)} − 20)) = ${fmt(R)} Ω`);
+    ergebnisse.push({ name: 'Widerstand bei 20 °C', wert: R20, einheit: 'Ω' });
+  }
+  ergebnisse.push({ name: 'Hin- und Rückleiter zusammen', wert: 2 * R, einheit: 'Ω' });
+  return { werte: { R, R20 }, ergebnisse, formeln, schritte, hinweise: ['L ist die einfache Leitungslänge. Klemmen und Übergänge sind nicht enthalten.'] };
+}
+
+function widerstandsnetz({ art, liste }) {
+  const r = liste.filter(da);
+  if (r.length < 2) throw new RechenFehler('Bitte mindestens zwei Widerstände eingeben.');
+  r.forEach((x, i) => positiv({ [`R${i + 1}`]: x }));
+  const reihe = art === 'reihe';
+  const R = reihe ? r.reduce((a, b) => a + b, 0) : 1 / r.reduce((a, b) => a + 1 / b, 0);
+  return {
+    werte: { R }, ergebnisse: [{ name: 'Gesamtwiderstand', wert: R, einheit: 'Ω' }],
+    formeln: [reihe ? 'R = R1 + R2 + …' : '1/R = 1/R1 + 1/R2 + …'],
+    schritte: [reihe ? `R = ${r.map(x => fmt(x)).join(' + ')} = ${fmt(R)} Ω` : `R = 1 / (${r.map(x => '1/' + fmt(x)).join(' + ')}) = ${fmt(R)} Ω`], hinweise: []
+  };
+}
+
+// ---------- Spannungsfall ----------
+const duText = netz => netz === '3'
+  ? { f: 'ΔU = √3 · L · I · cos φ / (κ · A)', k: W3, t: '√3', c: true }
+  : { f: `ΔU = 2 · L · I${netz === '1' ? ' · cos φ' : ''} / (κ · A)`, k: 2, t: '2', c: netz === '1' };
+const HINWEIS_DU = [
+  'Nur der ohmsche Anteil ist gerechnet. Bei großen Querschnitten kommt der induktive Anteil der Leitung dazu.',
+  'Laut OVE-Fachinformation E10 (Stand OVE E 8101:2019) wird mit dem Nennstrom der vorgeschalteten Sicherung gerechnet, bei fest bekannter Last ist unter Bedingungen der dokumentierte Betriebsstrom möglich. Neue Ausgabe 2025 beachten.'
+];
+function spannungsfall({ netz, U, I, L, A, cos = 1, kappa, temp = 20, alpha = 0.00393, grenze }) {
+  positiv({ 'Spannung U': U, 'Strom I': I, 'Länge L': L, 'Querschnitt A': A, 'Leitfähigkeit': kappa });
+  if (netz === 'dc') cos = 1; else pruefCos(cos);
+  const kT = kappaBei(kappa, temp, alpha), t = duText(netz);
+  const dU = t.k * L * I * cos / (kT * A), proz = dU / U * 100;
+  const formeln = [t.f, 'Δu = ΔU / U · 100 %'], schritte = [];
+  if (temp !== 20) { formeln.unshift('κ = κ20 / (1 + α · (T − 20 °C))'); schritte.push(`κ = ${fmt(kappa)} / (1 + ${fmt(alpha)} · (${fmt(temp)} − 20)) = ${fmt(kT)} m/(Ω·mm²)`); }
+  schritte.push(`ΔU = ${t.t} · ${fmt(L)} m · ${fmt(I)} A${t.c ? ' · ' + fmt(cos) : ''} / (${fmt(kT)} · ${fmt(A)} mm²) = ${fmt(dU)} V`,
+    `Δu = ${fmt(dU)} V / ${fmt(U)} V · 100 % = ${fmt(proz)} %`);
+  const ergebnisse = [{ name: 'Spannungsfall ΔU', wert: dU, einheit: 'V' }, { name: 'Spannungsfall Δu', wert: proz, einheit: '%' }, { name: 'Spannung am Leitungsende', wert: U - dU, einheit: 'V' }];
+  let bewertung;
+  if (da(grenze)) bewertung = proz <= grenze + 1e-9
+    ? { ok: true, text: `Innerhalb der eingestellten ${fmt(grenze)} %.` }
+    : { ok: false, text: `Über den eingestellten ${fmt(grenze)} %.` };
+  return { werte: { dU, proz, Uende: U - dU }, ergebnisse, formeln, schritte, bewertung, hinweise: HINWEIS_DU };
+}
+
+const QUERSCHNITTE = [0.5, 0.75, 1, 1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+function querschnitt({ netz, U, I, L, cos = 1, kappa, temp = 20, alpha = 0.00393, grenze }) {
+  positiv({ 'Spannung U': U, 'Strom I': I, 'Länge L': L, 'Zulässiger Spannungsfall': grenze, 'Leitfähigkeit': kappa });
+  if (grenze >= 100) throw new RechenFehler('Der zulässige Spannungsfall muss unter 100 % liegen.');
+  if (netz === 'dc') cos = 1; else pruefCos(cos);
+  const kT = kappaBei(kappa, temp, alpha), t = duText(netz), dU = U * grenze / 100;
+  const Amin = t.k * L * I * cos / (kT * dU);
+  const Anorm = QUERSCHNITTE.find(q => q >= Amin - 1e-9);
+  const formeln = ['ΔU = U · Δu / 100 %', t.f.replace('ΔU = ', 'A = ').replace('(κ · A)', '(κ · ΔU)')], schritte = [];
+  if (temp !== 20) { formeln.unshift('κ = κ20 / (1 + α · (T − 20 °C))'); schritte.push(`κ = ${fmt(kappa)} / (1 + ${fmt(alpha)} · (${fmt(temp)} − 20)) = ${fmt(kT)} m/(Ω·mm²)`); }
+  schritte.push(`ΔU = ${fmt(U)} V · ${fmt(grenze)} / 100 = ${fmt(dU)} V`,
+    `A = ${t.t} · ${fmt(L)} m · ${fmt(I)} A${t.c ? ' · ' + fmt(cos) : ''} / (${fmt(kT)} · ${fmt(dU)} V) = ${fmt(Amin)} mm²`);
+  const ergebnisse = [{ name: 'Rechnerischer Mindestquerschnitt', wert: Amin, einheit: 'mm²' }];
+  if (Anorm) {
+    const e = t.k * L * I * cos / (kT * Anorm);
+    schritte.push(`Nächster Normquerschnitt: ${fmt(Anorm)} mm² → ΔU = ${fmt(e)} V = ${fmt(e / U * 100)} %`);
+    ergebnisse.unshift({ name: 'Nächster Normquerschnitt', wert: Anorm, einheit: 'mm²' });
+  }
+  return { werte: { Amin, Anorm }, ergebnisse, formeln, schritte,
+    warnung: 'Das ist nur der Querschnitt für den Spannungsfall. Strombelastbarkeit (Verlegeart, Häufung, Temperatur), Überlast- und Kurzschlussschutz, Abschaltbedingung und Mindestquerschnitte sind extra zu prüfen.',
+    hinweise: [...(Anorm ? [] : ['Kein einzelner Normquerschnitt bis 300 mm² reicht aus.']), ...HINWEIS_DU] };
+}
+
+// ---------- Einheiten ----------
+const vor = (e, liste) => Object.fromEntries(liste.map(p => [p + e, { p: 1e-12, n: 1e-9, 'µ': 1e-6, m: 1e-3, '': 1, k: 1e3, M: 1e6, G: 1e9 }[p]]));
+const EINHEITEN = {
+  'Spannung': vor('V', ['µ', 'm', '', 'k']),
+  'Strom': vor('A', ['µ', 'm', '', 'k']),
+  'Widerstand': vor('Ω', ['m', '', 'k', 'M', 'G']),
+  'Leistung': { ...vor('W', ['m', '', 'k', 'M']), PS: 735.49875 },
+  'Energie': { J: 1, kJ: 1e3, Wh: 3600, kWh: 3.6e6, MWh: 3.6e9 },
+  'Kapazität': vor('F', ['p', 'n', 'µ', 'm', '']),
+  'Induktivität': vor('H', ['µ', 'm', '']),
+  'Frequenz': vor('Hz', ['', 'k', 'M']),
+  'Länge': { mm: 1e-3, cm: 1e-2, m: 1, km: 1e3, Zoll: 0.0254 },
+  'Zeit': { ms: 1e-3, s: 1, min: 60, h: 3600 },
+  'Drehmoment': { 'Nm': 1, 'Ncm': 0.01, 'kNm': 1000 }
+};
+function einheiten({ groesse, von, nach, wert }) {
+  const t = EINHEITEN[groesse];
+  if (!Number.isFinite(wert)) throw new RechenFehler('Bitte einen Wert eingeben.');
+  const e = wert * t[von] / t[nach], f = t[von] / t[nach];
+  return {
+    werte: { e }, ergebnisse: [{ name: 'Ergebnis', wert: e, einheit: nach }],
+    formeln: [`1 ${von} = ${fmt(f, 7)} ${nach}`], schritte: [`${fmt(wert, 7)} ${von} · ${fmt(f, 7)} = ${fmt(e, 7)} ${nach}`],
+    hinweise: [], alle: Object.keys(t).map(k => ({ einheit: k, wert: wert * t[von] / t[k] }))
+  };
+}
+
+// ---------- Schaltschrank: Erwärmung und Kühlbedarf ----------
+// Maße in mm, Formeln für die wirksame Oberfläche nach IEC 890 (laut Rittal-Unterlage)
+function schrankklima({ H, B, T, aufstellung = 'frei', Pv, tu, ti, k }) {
+  positiv({ 'Höhe': H, 'Breite': B, 'Tiefe': T, 'Verlustleistung': Pv, 'Wärmedurchgang k': k });
+  if (!Number.isFinite(tu)) throw new RechenFehler('Bitte Umgebungstemperatur eingeben.');
+  const h = H / 1000, b = B / 1000, t = T / 1000, wand = aufstellung === 'wand';
+  const A = wand ? 1.4 * b * (h + t) + 1.8 * t * h : 1.8 * h * (b + t) + 1.4 * b * t;
+  const dT = Pv / (k * A), tInnen = tu + dT;
+  const formeln = [wand ? 'A = 1,4 · B · (H + T) + 1,8 · T · H' : 'A = 1,8 · H · (B + T) + 1,4 · B · T', 'ΔT = Pv / (k · A)'];
+  const schritte = [
+    (wand ? `A = 1,4 · ${fmt(b)} · (${fmt(h)} + ${fmt(t)}) + 1,8 · ${fmt(t)} · ${fmt(h)}` : `A = 1,8 · ${fmt(h)} · (${fmt(b)} + ${fmt(t)}) + 1,4 · ${fmt(b)} · ${fmt(t)}`) + ` = ${fmt(A)} m²`,
+    `ΔT = ${fmt(Pv)} W / (${fmt(k)} · ${fmt(A)} m²) = ${fmt(dT)} K`, `Innen = ${fmt(tu)} °C + ${fmt(dT)} K = ${fmt(tInnen)} °C`];
+  const ergebnisse = [{ name: 'Mittlere Innentemperatur ohne Kühlung', wert: tInnen, einheit: '°C' }, { name: 'Erwärmung ΔT', wert: dT, einheit: 'K' }, { name: 'Wirksame Oberfläche', wert: A, einheit: 'm²' }];
+  let Qe, bewertung;
+  if (Number.isFinite(ti)) {
+    Qe = Pv - k * A * (ti - tu);
+    formeln.push('Qk = Pv − k · A · (Ti − Tu)');
+    schritte.push(`Qk = ${fmt(Pv)} − ${fmt(k)} · ${fmt(A)} · (${fmt(ti)} − ${fmt(tu)}) = ${fmt(Qe)} W`);
+    if (Qe > 0) ergebnisse.push({ name: `Nötige Kühlleistung für ${fmt(ti)} °C`, wert: Qe, einheit: 'W' });
+    bewertung = Qe > 0 ? { ok: false, text: 'Ohne Lüftung oder Kühlung wird die gewünschte Innentemperatur rechnerisch überschritten.' }
+      : { ok: true, text: 'Die Wärme geht rechnerisch über die Schrankoberfläche ab.' };
+  }
+  return { werte: { A, dT, tInnen, Qe }, ergebnisse, formeln, schritte, bewertung,
+    hinweise: ['Näherung für einen geschlossenen, lackierten Stahlblechschrank ohne Sonne. Wärmenester direkt über Geräten sind heißer als der Mittelwert.', 'Zulässige Temperatur der Geräte im Datenblatt nachsehen.'] };
+}
+return { RechenFehler, zahl, fmt, ohm, leistung, kappaBei, leiterwiderstand, widerstandsnetz, spannungsfall, QUERSCHNITTE, querschnitt, EINHEITEN, einheiten, schrankklima };
+})();
+const limits = (() => {
+// Grenz- und Richtwerte mit Herkunft.
+// status: 'geprueft'  = im genannten Dokument selbst nachgelesen
+//         'sekundaer' = nur aus Fachartikeln/Zusammenfassungen, nicht im Normtext geprüft
+//         'ungeprueft'= Arbeitswert dieser App, KEIN Normwert
+// Alle Werte sind in der App unter Mehr > Grenzwerte änderbar.
+
+const E10 = { quelle: 'OVE-Fachinformation E10 (2023-01-13), zitiert OVE E 8101:2019+AC1:2020, 525.001.AT', url: 'https://shop.ove.at/free-download/740808' };
+const ABB = { quelle: 'ABB-Druckschrift 2CDC423006B0101, S. 5, nach VDE 0664-10/-20/-40/-400', url: 'https://library.e.abb.com/public/aaf06975d9a7d2f3c1257d9e00422af6/2CDC423006B0101.pdf' };
+const CA = { quelle: 'Fachartikel Chauvin Arnoux Österreich (2019) zu OVE E 8101 Teil 6, Tab. 6.1 – Normtext nicht eingesehen', url: 'https://www.chauvin-arnoux.at/sites/default/files/documents/2019_02_punktum.pdf' };
+const EIGEN = { quelle: 'Arbeitswert dieser App, kein Normwert', url: '' };
+
+const LIMITS = [
+  { gruppe: 'Isolation', id: 'isoMin', name: 'Mindestwert bis 500 V (Prüfspannung 500 V)', wert: 1, einheit: 'MΩ', status: 'sekundaer', ...CA },
+  { gruppe: 'Isolation', id: 'isoMinSelv', name: 'Mindestwert SELV/PELV (Prüfspannung 250 V)', wert: 0.5, einheit: 'MΩ', status: 'sekundaer', quelle: 'Zusammenfassung zu DIN VDE 0100-600, Tab. 6.1 (Deutschland) – für Österreich im Normtext prüfen', url: 'https://www.weka.de/elektrosicherheit/erstpruefung-nach-din-vde-0100-600/' },
+  { gruppe: 'Isolation', id: 'isoMin1000', name: 'Mindestwert über 500 V (Prüfspannung 1000 V)', wert: 1, einheit: 'MΩ', status: 'sekundaer', quelle: 'Zusammenfassung zu DIN VDE 0100-600, Tab. 6.1 (Deutschland) – für Österreich im Normtext prüfen', url: 'https://www.weka.de/elektrosicherheit/erstpruefung-nach-din-vde-0100-600/' },
+
+  { gruppe: 'Spannungsfall', id: 'duGesamt', name: 'Übergabestelle bis letztes Verbrauchsgerät', wert: 4, einheit: '%', status: 'geprueft', ...E10, hinweis: 'Seit 1.10.2025 gibt es eine neue Ausgabe der OVE E 8101. Dort gegenprüfen.' },
+  { gruppe: 'Spannungsfall', id: 'duVerbraucher', name: 'Nach der Messeinrichtung (4 % minus 1 % Reserve)', wert: 3, einheit: '%', status: 'geprueft', ...E10, hinweis: 'Aufteilung kann in Ausnahmefällen mit dem Netzbetreiber anders vereinbart werden.' },
+
+  { gruppe: 'Netzspannung', id: 'uTol', name: 'Abweichung von der Nennspannung', wert: 10, einheit: '%', status: 'sekundaer', quelle: 'Wikipedia zu EN 50160 (±10 %, 10-min-Mittelwerte). Gilt an der Übergabestelle im öffentlichen Netz, nicht als Grenzwert in der Anlage', url: 'https://de.wikipedia.org/wiki/EN_50160' },
+  { gruppe: 'Netzspannung', id: 'uUnsym', name: 'Auffällige Abweichung zwischen den Außenleitern', wert: 3, einheit: '%', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Netzspannung', id: 'nPe', name: 'Auffällige Spannung N gegen PE', wert: 5, einheit: 'V', status: 'ungeprueft', ...EIGEN },
+
+  { gruppe: 'Schleifenimpedanz', id: 'mB', name: 'LS-Schalter B: Auslösefaktor', wert: 5, einheit: '× In', status: 'geprueft', quelle: 'ABB-Druckschrift 2CDC423006B0101, S. 8 (B: 3–5 × In)', url: ABB.url },
+  { gruppe: 'Schleifenimpedanz', id: 'mC', name: 'LS-Schalter C: Auslösefaktor', wert: 10, einheit: '× In', status: 'geprueft', quelle: 'ABB-Druckschrift 2CDC423006B0101, S. 8 (C: 5–10 × In)', url: ABB.url },
+  { gruppe: 'Schleifenimpedanz', id: 'mD', name: 'LS-Schalter D: Auslösefaktor', wert: 20, einheit: '× In', status: 'ungeprueft', quelle: 'Üblicher Wert, hier an keiner Quelle geprüft. Datenblatt des Herstellers verwenden', url: '' },
+  { gruppe: 'Schleifenimpedanz', id: 'zsFaktor', name: 'Bewertungsfaktor für den Messwert (kalte Leitung, Messabweichung)', wert: 0.667, einheit: '', status: 'sekundaer', quelle: 'Fachblog mit Rechenbeispiel (2/3) – im Normtext nicht geprüft', url: 'https://www.maherzahra.com/blog/wiederkehrende-pruefung' },
+  { gruppe: 'Schleifenimpedanz', id: 'uBeruehr', name: 'Zulässige Berührungsspannung (TT: RA · IΔn)', wert: 50, einheit: 'V', status: 'sekundaer', quelle: 'Fachblog (RA · IΔn ≤ 50 V) – im Normtext nicht geprüft, Sonderbereiche können strenger sein', url: 'https://www.maherzahra.com/blog/wiederkehrende-pruefung' },
+
+  { gruppe: 'RCD', id: 'rcdT1', name: 'Auslösezeit bei 1 × IΔn, allgemein, max.', wert: 300, einheit: 'ms', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdT5', name: 'Auslösezeit bei 5 × IΔn, allgemein, max.', wert: 40, einheit: 'ms', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdS1min', name: 'Selektiv [S] bei 1 × IΔn, min.', wert: 130, einheit: 'ms', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdS1max', name: 'Selektiv [S] bei 1 × IΔn, max.', wert: 500, einheit: 'ms', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdS5min', name: 'Selektiv [S] bei 5 × IΔn, min.', wert: 50, einheit: 'ms', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdS5max', name: 'Selektiv [S] bei 5 × IΔn, max.', wert: 150, einheit: 'ms', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdImin', name: 'Auslösestrom sinusförmig, min.', wert: 0.5, einheit: '× IΔn', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdImax', name: 'Auslösestrom sinusförmig, max.', wert: 1, einheit: '× IΔn', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdIminP', name: 'Auslösestrom pulsierender Gleichstrom, min.', wert: 0.35, einheit: '× IΔn', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdImaxP', name: 'Auslösestrom pulsierender Gleichstrom, max.', wert: 1.4, einheit: '× IΔn', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdIminD', name: 'Auslösestrom glatter Gleichstrom (Typ B), min.', wert: 0.5, einheit: '× IΔn', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'rcdImaxD', name: 'Auslösestrom glatter Gleichstrom (Typ B), max.', wert: 2, einheit: '× IΔn', status: 'geprueft', ...ABB },
+  { gruppe: 'RCD', id: 'ableit', name: 'Auffälliger Ableitstrom im Betrieb', wert: 0.4, einheit: '× IΔn', status: 'geprueft', quelle: 'ABB-Druckschrift 2CDC423006B0101, S. 11, nach DIN VDE 0100-530 (Deutschland)', url: ABB.url },
+
+  { gruppe: 'Leiterwiderstand', id: 'kappaCu', name: 'Leitfähigkeit Kupfer bei 20 °C', wert: 56, einheit: 'm/(Ω·mm²)', status: 'sekundaer', quelle: 'entspricht ρ = 0,01786 Ω·mm²/m, Tabelle Multi-CB', url: 'https://www.multi-circuit-boards.eu/fileadmin/pdf/grundwissen-elektronik/LP_Passive_elektronische_Bauelemente_www.multi-cb.de.pdf' },
+  { gruppe: 'Leiterwiderstand', id: 'kappaAl', name: 'Leitfähigkeit Aluminium bei 20 °C', wert: 35, einheit: 'm/(Ω·mm²)', status: 'sekundaer', quelle: 'gerundet aus ρ = 0,02826 Ω·mm²/m, VDE-Verlag Leseprobe', url: 'https://www.vde-verlag.de/buecher/leseprobe/9783802209680_PROBE_01.pdf' },
+  { gruppe: 'Leiterwiderstand', id: 'alpha', name: 'Temperaturbeiwert (Kupfer)', wert: 0.00393, einheit: '1/K', status: 'sekundaer', quelle: 'Tabelle Multi-CB (3,93·10⁻³ 1/K), hier auch für Aluminium verwendet', url: 'https://www.multi-circuit-boards.eu/fileadmin/pdf/grundwissen-elektronik/LP_Passive_elektronische_Bauelemente_www.multi-cb.de.pdf' },
+  { gruppe: 'Leiterwiderstand', id: 'rFaktor', name: 'Erlaubtes Vielfaches des Rechenwerts', wert: 1.5, einheit: '×', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Leiterwiderstand', id: 'rZuschlag', name: 'Zuschlag für Klemmen und Messspitzen', wert: 0.1, einheit: 'Ω', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Leiterwiderstand', id: 'peRicht', name: 'Schutzleiter-Richtwert, wenn Länge/Querschnitt fehlen', wert: 1, einheit: 'Ω', status: 'ungeprueft', ...EIGEN },
+
+  { gruppe: 'Schaltschrank', id: 'kSchrank', name: 'Wärmedurchgang Stahlblech, Innenaufstellung, ruhende Luft', wert: 5.5, einheit: 'W/(m²·K)', status: 'sekundaer', quelle: 'Rittal-Unterlage zur Schaltschrank-Klimatisierung (nur Suchauszug gelesen)', url: 'https://www.rittal.com/imf/none/5_263' },
+  { gruppe: 'Schaltschrank', id: 'tInnen', name: 'Gewünschte höchste Innentemperatur', wert: 35, einheit: '°C', status: 'ungeprueft', ...EIGEN },
+
+  { gruppe: 'Vergleich', id: 'wicklung', name: 'Auffälliger Unterschied zwischen Wicklungen', wert: 5, einheit: '%', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Vergleich', id: 'iUnsym', name: 'Auffälliger Stromunterschied zwischen Außenleitern', wert: 10, einheit: '%', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Vergleich', id: 'trendIso', name: 'Verlauf: Isolation gefallen um', wert: 50, einheit: '%', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Vergleich', id: 'trendR', name: 'Verlauf: Widerstand, Impedanz, Zeit oder Strom verändert um', wert: 30, einheit: '%', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Vergleich', id: 'trendU', name: 'Verlauf: Spannung verändert um', wert: 5, einheit: '%', status: 'ungeprueft', ...EIGEN },
+  { gruppe: 'Vergleich', id: 'tage', name: 'Messungen nur vergleichen, wenn höchstens so weit auseinander', wert: 7, einheit: 'Tage', status: 'ungeprueft', ...EIGEN }
+];
+
+const STATUS_TEXT = {
+  geprueft: 'An Quelle geprüft',
+  sekundaer: 'Nur Zweitquelle',
+  ungeprueft: 'Ungeprüft',
+  eigen: 'Eigener Wert'
+};
+
+const limitDef = id => LIMITS.find(l => l.id === id);
+
+// overrides: { id: zahl }
+function limitWerte(overrides = {}) {
+  const w = {};
+  for (const l of LIMITS) w[l.id] = Number.isFinite(overrides[l.id]) ? overrides[l.id] : l.wert;
+  return w;
+}
+
+return { LIMITS, STATUS_TEXT, limitDef, limitWerte };
+})();
+const messarten = (() => {
+// Beschreibung der Messarten. Oberfläche, Diagnose und Verlauf lesen alle diese Tabelle.
+// Ein Messwert ist { v: Zahl|null, op: '=' | '>' | 'OL' }  ('>' = Messbereich überschritten, 'OL' = kein Durchgang)
+
+const f = (k, name, einheit, extra = {}) => ({ k, name, einheit, ...extra });
+const PH = ['L1', 'L2', 'L3'];
+
+// Systeme: '1' = Wechselstrom, '3' = Drehstrom, 'dc' = Gleichstrom
+const MESSARTEN = {
+  iso: {
+    name: 'Isolation', kurz: 'Riso', symbol: 'MΩ', spannungsfrei: true, op: true,
+    zustand: { name: 'Verbraucher', opt: [['ab', 'abgeklemmt'], ['an', 'angeklemmt']] },
+    felder: s => s === 'dc' ? [f('P-PE', '+ gegen PE', 'MΩ'), f('M-PE', '− gegen PE', 'MΩ'), f('P-M', '+ gegen −', 'MΩ')]
+      : s === '1' ? [f('L1-PE', 'L gegen PE', 'MΩ'), f('N-PE', 'N gegen PE', 'MΩ'), f('L1-N', 'L gegen N', 'MΩ')]
+        : [...PH.map(p => f(p + '-PE', p + ' gegen PE', 'MΩ')), f('N-PE', 'N gegen PE', 'MΩ'), f('L1-L2', 'L1 gegen L2', 'MΩ'), f('L2-L3', 'L2 gegen L3', 'MΩ'), f('L1-L3', 'L1 gegen L3', 'MΩ'), ...PH.map(p => f(p + '-N', p + ' gegen N', 'MΩ'))],
+    zusatz: [{ k: 'testU', name: 'Prüfspannung', einheit: 'V', opt: [['500', '500 V'], ['250', '250 V'], ['1000', '1000 V'], ['100', '100 V']] }]
+  },
+  durchgang: {
+    name: 'Durchgang der Leiter', kurz: 'R', symbol: 'Ω', spannungsfrei: true, op: true,
+    felder: s => s === 'dc' ? [f('P', '+ Leiter', 'Ω'), f('M', '− Leiter', 'Ω')] : s === '1' ? [f('L1', 'L', 'Ω'), f('N', 'N', 'Ω')] : [...PH.map(p => f(p, p, 'Ω')), f('N', 'N', 'Ω')],
+    hilfe: 'Einfache Leiterlänge vom Verteiler bis zur Messstelle, Messleitungen abgeglichen.'
+  },
+  pe: {
+    name: 'Schutzleiter', kurz: 'RPE', symbol: 'PE', spannungsfrei: true, op: true,
+    felder: () => [f('PE', 'Schutzleiterwiderstand', 'Ω')],
+    hilfe: 'Vom Schutzleiteranschluss im Schrank bis zur Messstelle, Messleitungen abgeglichen.'
+  },
+  zs: {
+    name: 'Schleifenimpedanz', kurz: 'Zs', symbol: 'Zs', op: true, systeme: ['1', '3'],
+    felder: s => [...(s === '1' ? ['L1'] : PH).map(p => f(p + '-PE', (s === '1' ? 'L' : p) + ' gegen PE (Zs)', 'Ω')), ...(s === '1' ? ['L1'] : PH).map(p => f(p + '-N', (s === '1' ? 'L' : p) + ' gegen N (Zi)', 'Ω'))],
+    hilfe: 'Zi (L gegen N) mitmessen hilft enorm: Damit lässt sich der Schutzleiterweg vom Außenleiter unterscheiden.'
+  },
+  spannung: {
+    name: 'Netzspannung', kurz: 'U', symbol: 'V',
+    zustand: { name: 'Last', opt: [['aus', 'ohne Last'], ['ein', 'unter Last']] },
+    felder: s => s === 'dc' ? [f('P-M', '+ gegen −', 'V'), f('P-PE', '+ gegen PE', 'V'), f('M-PE', '− gegen PE', 'V')]
+      : s === '1' ? [f('L1-N', 'L gegen N', 'V'), f('L1-PE', 'L gegen PE', 'V'), f('N-PE', 'N gegen PE', 'V')]
+        : [...PH.map(p => f(p + '-N', p + ' gegen N', 'V')), f('L1-L2', 'L1 gegen L2', 'V'), f('L2-L3', 'L2 gegen L3', 'V'), f('L1-L3', 'L3 gegen L1', 'V'), ...PH.map(p => f(p + '-PE', p + ' gegen PE', 'V')), f('N-PE', 'N gegen PE', 'V')]
+  },
+  drehfeld: {
+    name: 'Drehfeld', kurz: 'Drehfeld', symbol: '↻', systeme: ['3'], felder: () => [],
+    zusatz: [{ k: 'richtung', name: 'Drehfeld', pflicht: true, opt: [['rechts', 'rechts'], ['links', 'links'], ['keins', 'nicht erkennbar']] }]
+  },
+  rcd: {
+    name: 'RCD / FI', kurz: 'RCD', symbol: 'FI', systeme: ['1', '3'],
+    felder: () => [f('ia', 'Auslösestrom (Rampe)', 'mA'), f('t1', 'Auslösezeit bei 1 × IΔn', 'ms'), f('t5', 'Auslösezeit bei 5 × IΔn', 'ms'), f('ub', 'Berührungsspannung', 'V')],
+    zusatz: [
+      { k: 'ausgeloest', name: 'Bei IΔn ausgelöst?', opt: [['ja', 'ja'], ['nein', 'nein']] },
+      { k: 'halb', name: 'Bei ½ × IΔn ausgelöst?', opt: [['nein', 'nein'], ['ja', 'ja']] },
+      { k: 'taste', name: 'Prüftaste löst aus?', opt: [['ja', 'ja'], ['nein', 'nein']] },
+      { k: 'form', name: 'Prüfstrom', opt: [['ac', 'sinusförmig'], ['pdc', 'pulsierend DC'], ['dc', 'glatt DC']] }]
+  },
+  widerstand: {
+    name: 'Widerstand / Wicklung', kurz: 'R', symbol: 'R', spannungsfrei: true, op: true,
+    felder: s => s === '3' ? [f('U-V', 'U gegen V', 'Ω'), f('V-W', 'V gegen W', 'Ω'), f('W-U', 'W gegen U', 'Ω'), f('R', 'Einzelwert', 'Ω')] : [f('R', 'Widerstand', 'Ω')],
+    zusatz: [{ k: 'soll', name: 'Sollwert (falls bekannt)', einheit: 'Ω', zahl: true }, { k: 'schaltung', name: 'Wicklung', nur3: true, opt: [['stern', 'Stern'], ['dreieck', 'Dreieck']] }]
+  },
+  strom: {
+    name: 'Strom', kurz: 'I', symbol: 'A',
+    felder: s => s === 'dc' ? [f('P', '+ Leiter', 'A'), f('M', '− Leiter', 'A')]
+      : [...(s === '1' ? [f('L1', 'L', 'A')] : PH.map(p => f(p, p, 'A'))), f('N', 'N', 'A'), f('PE', 'PE', 'mA'), f('diff', 'Differenzstrom (alle Leiter in der Zange)', 'mA')]
+  }
+};
+
+const POSITIONEN = [['anfang', 'Schrank / Abgang'], ['zwischen', 'dazwischen'], ['ende', 'Verbraucher / Ende']];
+const posName = p => (POSITIONEN.find(x => x[0] === p) || [, 'ohne Angabe'])[1];
+const artenFuer = system => Object.entries(MESSARTEN).filter(([, a]) => !a.systeme || a.systeme.includes(system));
+function feldName(typ, key, system) {
+  const x = MESSARTEN[typ]?.felder(system).find(y => y.k === key) || MESSARTEN[typ]?.felder('3').find(y => y.k === key);
+  return x ? x.name : key;
+}
+function feldEinheit(typ, key) {
+  for (const s of ['3', '1', 'dc']) { const x = MESSARTEN[typ].felder(s).find(y => y.k === key); if (x) return x.einheit; }
+  return '';
+}
+
+return { MESSARTEN, POSITIONEN, posName, artenFuer, feldName, feldEinheit };
+})();
+const diagnose = (() => {
+// Diagnose-Regeln: reine Funktionen, keine Oberfläche, keine Datenbank.
+// Eingabe: Stromkreis-Daten, alle Messungen des Stromkreises, Grenzwerte.
+// Ausgabe: Befunde. Ein Befund ist ein HINWEIS, nie eine Bestätigung oder Freigabe.
+//
+// Befund: { stufe, typ, titel, wert, vergleich, ursachen[], ort{klar,text}, weiter[], limits[], keys[], ts }
+// stufe: 3 = dringend prüfen, 2 = auffällig, 1 = Hinweis, 0 = Messung selbst prüfen (unplausibel)
+const { fmt } = calc;
+const { MESSARTEN, feldName, feldEinheit, posName } = messarten;
+
+const TAG = 86400000, W3 = Math.sqrt(3);
+const zahlVon = m => !m ? undefined : m.op === 'OL' ? Infinity : Number.isFinite(m.v) ? m.v : undefined;
+const da = x => x !== undefined && x !== null && !Number.isNaN(x);
+const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
+const messText = (m, einheit) => !m ? '–' : m.op === 'OL' ? 'kein Durchgang (OL)' : `${m.op === '>' ? '> ' : ''}${fmt(m.v)} ${einheit}`;
+const liste = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' und ' + a[a.length - 1];
+
+// Neuester Stand je Messart, Messpunkt und Zustand. Fehlende Werte werden aus älteren
+// Messungen am selben Punkt ergänzt, damit eine Nachmessung nicht andere Fehler verdeckt.
+function gruppen(messungen, tage) {
+  const m = new Map();
+  for (const x of [...messungen].sort((a, b) => b.ts - a.ts)) {
+    const ort = (x.ort || '').trim().toLowerCase();
+    const id = [x.typ, x.pos || '', x.pos === 'zwischen' || !x.pos ? ort : '', x.zustand || ''].join('|');
+    let g = m.get(id);
+    if (!g) m.set(id, g = { id, typ: x.typ, pos: x.pos || '', ort: x.ort || '', zustand: x.zustand || '', ts: x.ts, w: {}, von: {}, extra: {}, extraTs: {} });
+    for (const [k, w] of Object.entries(x.werte || {})) if (!(k in g.w) && da(zahlVon(w))) { g.w[k] = w; g.von[k] = x; }
+    const ex = { ...(x.extra || {}) };
+    if (x.typ === 'rcd' && !ex.ausgeloest && ['ia', 't1', 't5'].some(k => da(zahlVon(x.werte?.[k])))) ex.ausgeloest = 'ja';
+    for (const [k, w] of Object.entries(ex)) if (!(k in g.extra) && da(w) && w !== '') { g.extra[k] = w; g.extraTs[k] = x.ts; }
+  }
+  for (const g of m.values()) {
+    g.z = k => zahlVon(g.w[k]);
+    // Nur Werte, die zeitlich zusammenpassen, dürfen miteinander verglichen werden.
+    g.n = k => g.von[k] && Math.abs(g.ts - g.von[k].ts) <= tage * TAG ? zahlVon(g.w[k]) : undefined;
+    g.gt = k => g.w[k]?.op === '>';
+    g.wo = g.ort ? `${g.ort}${g.pos ? ` (${posName(g.pos)})` : ''}` : g.pos ? posName(g.pos) : 'ohne Ortsangabe';
+  }
+  return [...m.values()];
+}
+
+function sollwerte(kreis, L) {
+  const k = kreis || {}, sys = k.system || '3';
+  const kappa = k.material === 'al' ? L.kappaAl : L.kappaCu;
+  const U0 = k.u0 || (sys === 'dc' ? 24 : 230);
+  const r = A => k.laenge > 0 && A > 0 ? k.laenge / (kappa * A) : undefined;
+  const Ape = k.ape || k.a;
+  const m = { B: L.mB, C: L.mC, D: L.mD }[k.schutz];
+  const Ia = k.ia > 0 ? k.ia : m && k.in > 0 ? m * k.in : undefined;
+  const mLimit = k.ia > 0 ? null : { B: 'mB', C: 'mC', D: 'mD' }[k.schutz];
+  const Ull = sys === '3' ? U0 * W3 : U0;
+  const selv = !!k.selv;
+  const isoId = selv ? 'isoMinSelv' : Ull > 505 ? 'isoMin1000' : 'isoMin';
+  return { sys, U0, Ull, Rl: r(k.a), Rpe: r(Ape), Ia, mLimit, ZsRoh: Ia ? U0 / Ia : undefined, Zs: Ia ? U0 / Ia * L.zsFaktor : undefined, iso: L[isoId], isoId, testU: selv ? 250 : Ull > 505 ? 1000 : 500 };
+}
+
+// Eingrenzung über mehrere Messpunkte. schlecht(g) => true | false | undefined
+function eingrenzen(alle, typ, schlecht, tage, bezug) {
+  const g = alle.filter(x => x.typ === typ && Math.abs(x.ts - bezug.ts) <= tage * TAG).map(x => ({ g: x, s: schlecht(x) })).filter(x => x.s !== undefined);
+  const an = g.filter(x => x.g.pos === 'anfang'), zw = g.filter(x => x.g.pos === 'zwischen'), en = g.filter(x => x.g.pos === 'ende');
+  const gut = a => a.length > 0 && a.every(x => !x.s), schl = a => a.some(x => x.s);
+  if (schl(an)) return { klar: true, davor: true, text: 'Der Wert ist schon am Schrankabgang auffällig. Die Ursache liegt eher davor oder direkt am Abgang: Einspeisung, Vorsicherung, Schutzgerät, Klemmen im Schrank.' };
+  if (gut(an) && schl(zw)) {
+    const z = zw.filter(x => x.s).map(x => x.g.wo);
+    return { klar: true, text: `Am Schrankabgang ist der Wert gut, bei „${z[0]}“ nicht mehr. Der Fehler liegt am ehesten auf der Strecke dazwischen.` };
+  }
+  if (gut(zw) && schl(en)) return { klar: true, text: `Bei „${zw[0].g.wo}“ ist der Wert noch gut, am Verbraucher nicht mehr. Der Fehler liegt am ehesten auf dem letzten Stück oder am Anschluss des Verbrauchers.` };
+  if (gut(an) && schl(en)) return { klar: true, text: 'Am Schrankabgang ist der Wert gut, am Verbraucher nicht mehr. Der Fehler liegt am ehesten auf der Strecke dazwischen: Abgangsklemme, Kabel, Zwischenklemmen oder Anschlusskasten.' };
+  return null;
+}
+const ORT_OFFEN = 'Aus den vorhandenen Messungen ist der genaue Ort nicht bestimmbar.';
+const offen = (t = '') => ({ klar: false, text: ORT_OFFEN + (t ? ' ' + t : '') });
+
+function diagnose(kreis, messungen, L) {
+  const alle = gruppen(messungen || [], L.tage), S = sollwerte(kreis, L), out = [];
+  const nah = (a, b) => a && b && Math.abs(a.ts - b.ts) <= L.tage * TAG;
+  const add = (g, b) => out.push({
+    typ: g.typ, ts: Math.max(...(b.keys || []).map(k => g.von[k]?.ts || 0), 0) || g.ts, wo: g.wo, zustand: g.zustand, ursachen: [], weiter: [], limits: [], keys: [], vergleich: '', ort: offen(), ...b
+  });
+  const N = (typ, k) => feldName(typ, k, S.sys);
+  const M = (g, k) => messText(g.w[k], feldEinheit(g.typ, k));
+  const werte = (g, ks) => ks.map(k => `${N(g.typ, k)}: ${M(g, k)}`).join(' · ');
+  const ph = S.sys === '3' ? ['L1', 'L2', 'L3'] : ['L1'];
+  const pName = p => S.sys === '1' && p === 'L1' ? 'L' : p;
+  const finde = (typ, filter = () => true) => alle.filter(g => g.typ === typ && filter(g));
+
+  const REGELN = { iso, durchgang, pe, zs, spannung, drehfeld, rcd, widerstand, strom };
+  for (const g of alle) REGELN[g.typ]?.(g);
+  trend();
+  return out.sort((a, b) => (b.stufe || 0.5) - (a.stufe || 0.5) || b.ts - a.ts);
+
+  // ================= Isolation =================
+  function iso(g) {
+    const gegenPE = (S.sys === 'dc' ? ['P-PE', 'M-PE'] : [...ph.map(p => p + '-PE'), 'N-PE']).filter(k => da(g.z(k)));
+    const unter = S.sys === 'dc' ? ['P-M'] : ['L1-L2', 'L2-L3', 'L1-L3', ...ph.map(p => p + '-N')];
+    const untereinander = unter.filter(k => da(g.z(k)));
+    // Prüfspannung
+    const tu = Number(g.extra.testU);
+    if (tu && tu < S.testU) add(g, { stufe: 0, titel: `Mit ${tu} V geprüft, üblich wären hier ${S.testU} V`, wert: `Prüfspannung ${tu} V`, keys: [...gegenPE, ...untereinander], limits: [S.isoId],
+      ursachen: ['Prüfspannung am Messgerät zu niedrig gewählt', 'Absichtlich reduziert, z. B. wegen Überspannungsableitern (SPD) oder Elektronik'],
+      weiter: [`Wenn möglich mit ${S.testU} V wiederholen. Vorher SPD und empfindliche Geräte abklemmen.`], ort: { klar: false, text: 'Betrifft die Messung, nicht die Anlage.' } });
+    // ">" unterhalb des Grenzwerts sagt nichts aus
+    for (const k of [...gegenPE, ...untereinander]) if (g.gt(k) && g.z(k) < S.iso) add(g, { stufe: 0, titel: 'Messbereich reicht für eine Bewertung nicht aus', wert: `${N('iso', k)}: ${M(g, k)}`, vergleich: `Mindestwert ${fmt(S.iso)} MΩ`, keys: [k], limits: [S.isoId], weiter: ['Höheren Messbereich wählen und neu messen.'], ort: { klar: false, text: 'Betrifft die Messung.' } });
+
+    const tief = gegenPE.filter(k => !g.gt(k) && g.z(k) < S.iso);
+    const partner = finde('iso', x => x !== g && x.pos === g.pos && nah(x, g) && x.zustand && x.zustand !== g.zustand)[0];
+    if (tief.length) {
+      const min = Math.min(...tief.map(k => g.z(k))), max = Math.max(...tief.map(k => g.z(k)));
+      const b = { stufe: 3, keys: tief, limits: [S.isoId], wert: werte(g, tief), vergleich: `Eingestellter Mindestwert ${fmt(S.iso)} MΩ` };
+      const next = ['Verbraucher allpolig abklemmen und dieselbe Messung wiederholen.', 'Kabel an beiden Enden abklemmen und jede Ader einzeln gegen PE messen.', 'An Zwischenklemmen auftrennen und abschnittsweise messen, bis der schlechte Abschnitt übrig bleibt.'];
+      const pGut = partner && tief.every(k => da(partner.z(k)) && partner.z(k) >= S.iso), pSchlecht = partner && tief.some(k => da(partner.z(k)) && partner.z(k) < S.iso);
+      let ort = null;
+      if (g.zustand === 'an' && pGut) ort = { klar: true, text: 'Ohne Verbraucher ist die Isolation gut, mit Verbraucher schlecht. Der Fehler liegt am ehesten im Verbraucher oder in seinem Anschlusskasten.' };
+      else if (g.zustand === 'ab' || pSchlecht) ort = { klar: true, text: 'Der Wert ist auch mit abgeklemmtem Verbraucher schlecht. Der Fehler liegt am ehesten in Leitung, Klemmen oder Schrankverdrahtung. Welche Stelle genau, zeigt erst das Auftrennen.' };
+      const nurN = tief.length === 1 && tief[0] === 'N-PE';
+      const alleTief = gegenPE.length > 1 && tief.length === gegenPE.length;
+      if (nurN) { b.titel = min < 0.01 ? 'N und PE sind praktisch verbunden' : 'Isolation N gegen PE zu niedrig';
+        b.ursachen = ['N nicht vom PE getrennt (Brücke im Schrank, PEN-Aufteilung noch geschlossen)', 'N und PE an einer Klemme oder im Verbraucher vertauscht bzw. verbunden', 'N-Ader beschädigt oder eingeklemmt', 'N anderer Stromkreise hängt noch an derselben Schiene'];
+        next.unshift('N des Stromkreises einzeln von der N-Schiene lösen und neu messen.');
+      } else if (alleTief && max / Math.max(min, 1e-6) < 3) { b.titel = 'Alle Leiter haben schlechte Isolation gegen PE';
+        b.ursachen = [...(g.zustand !== 'ab' ? ['Fehler im angeschlossenen Verbraucher (Wicklungen und Heizkörper verbinden die Leiter, darum zeigen alle denselben Wert)'] : []), 'Feuchtigkeit in Klemmkasten, Stecker oder Kabel', 'Überspannungsableiter, Netzfilter oder Elektronik noch angeschlossen', 'Kabel gequetscht oder verschmort'];
+        if (!ort) ort = offen('Weil der Verbraucher die Leiter verbindet, kann ein einzelner Fehler auf allen Leitern sichtbar sein.');
+        next.splice(1, 0, 'SPD, Netzfilter und Elektronik abklemmen.');
+      } else { const n = tief.map(k => N('iso', k).split(' ')[0]);
+        b.titel = `Isolation zu niedrig: ${liste(n)} gegen PE`;
+        b.ursachen = [`Ader ${liste(n)} beschädigt, eingeklemmt oder zu weit abisoliert`, 'Feuchtigkeit oder Schmutz an der Klemme', 'Verbindung zum Gehäuse, z. B. durch Litzendrähtchen oder Schraube'];
+        if (g.zustand === 'an' && gegenPE.length > tief.length && !ort) ort = { klar: false, text: 'Nur ein Teil der Leiter ist betroffen, obwohl der Verbraucher angeklemmt ist. Das spricht eher für Leitung, Klemme oder ein offenes Schaltgerät als für den Verbraucher. Sicher ist das erst nach dem Abklemmen.' };
+      }
+      if (min < 0.001) b.ursachen.unshift('Nahezu satter Erdschluss, oder PE-Verbindung über die Messschaltung');
+      if (g.zustand === 'ab') next.shift();
+      add(g, { ...b, ort: ort || offen(), weiter: next });
+    }
+    // deutlich schlechter als die Nachbarn, aber noch über dem Mindestwert
+    const okK = gegenPE.filter(k => !tief.includes(k) && da(g.n(k)));
+    if (okK.length >= 2) {
+      const ref = Math.max(...okK.map(k => g.n(k)));
+      const aus = okK.filter(k => !g.gt(k) && g.n(k) * 10 < ref && g.n(k) < S.iso * 100);
+      if (aus.length && aus.length < okK.length) add(g, { stufe: 2, titel: `${liste(aus.map(k => N('iso', k)))} deutlich schlechter als die anderen Leiter`, wert: werte(g, okK), vergleich: `Über dem Mindestwert ${fmt(S.iso)} MΩ, aber weniger als ein Zehntel des besten Leiters`, keys: aus, limits: [S.isoId],
+        ursachen: ['Beginnende Feuchtigkeit oder Verschmutzung an einer Klemme', 'Aderisolierung angekratzt', 'Bauteil hängt nur an diesem Leiter (z. B. Lampe, Relais, Filter)'], weiter: ['Klemmen dieses Leiters ansehen und säubern.', 'Angeschlossene Bauteile abklemmen und neu messen.', 'Messung später wiederholen und den Verlauf beobachten.'] });
+    }
+    // Leiter untereinander
+    const u = untereinander.filter(k => !g.gt(k) && g.z(k) < S.iso);
+    if (u.length) {
+      if (g.zustand === 'an') add(g, { stufe: 0, titel: 'Leiter gegeneinander: Messung geht durch den Verbraucher', wert: werte(g, u), keys: u, limits: [S.isoId], ursachen: ['Wicklung, Heizung oder Netzteil verbindet die Leiter. Der niedrige Wert ist dann normal.'], weiter: ['Verbraucher abklemmen, Schalter schließen und neu messen.'], ort: { klar: false, text: 'So nicht bewertbar.' } });
+      else add(g, { stufe: 3, titel: `Isolation zwischen den Leitern zu niedrig: ${liste(u.map(k => N('iso', k)))}`, wert: werte(g, u), vergleich: `Eingestellter Mindestwert ${fmt(S.iso)} MΩ`, keys: u, limits: [S.isoId],
+        ursachen: [...(g.zustand !== 'ab' ? ['Ein Verbraucher, eine Lampe oder ein Netzteil ist noch angeschlossen'] : []), 'Kabel gequetscht oder verschmort', 'Falsche Brücke in der Klemmleiste', 'Feuchtigkeit zwischen den Klemmen'],
+        ort: g.zustand === 'ab' ? { klar: true, text: 'Verbraucher ist abgeklemmt: Fehler am ehesten in Leitung, Klemmleiste oder Schrankverdrahtung.' } : offen('Zuerst klären, ob noch ein Verbraucher angeschlossen ist.'), weiter: ['Kabel beidseitig abklemmen und nur das Kabel messen.', 'Klemmleiste auf falsche Brücken prüfen.'] });
+    }
+  }
+
+  // ================= Durchgang =================
+  function leiterErwartet(R) { return R === undefined ? undefined : R * L.rFaktor + L.rZuschlag; }
+  function durchgang(g) {
+    const ks = Object.keys(g.w), off = ks.filter(k => g.z(k) === Infinity), zu = ks.filter(k => g.z(k) !== Infinity);
+    if (off.length) {
+      const loc = eingrenzen(alle, 'durchgang', x => { const v = off.map(k => x.z(k)).filter(da); return v.length ? v.some(y => y === Infinity) : undefined; }, L.tage, g);
+      add(g, { stufe: 3, titel: `Kein Durchgang: ${liste(off.map(k => N('durchgang', k)))}`, wert: werte(g, ks), keys: off,
+        ursachen: off.length === ks.length && ks.length > 1 ? ['Falsches Kabel oder falsche Klemme gemessen', 'Schalter, Schütz oder Sicherung im Weg offen', 'Kabel komplett unterbrochen'] : ['Ader gebrochen oder nicht aufgelegt', 'Ader auf falscher Klemme (vertauscht)', 'Klemme klemmt auf der Isolierung', 'Schaltkontakt oder Sicherung im Weg offen'],
+        ort: loc || offen(), weiter: ['Leitungsweg an der nächsten Zwischenklemme halbieren: von dort in beide Richtungen messen.', 'Aderbeschriftung mit dem Schaltplan vergleichen.', 'Alle Schaltgeräte im Weg schließen oder überbrücken (nur spannungsfrei).'] });
+    }
+    const vergl = zu.filter(k => da(g.n(k)) && !(k === 'N' && kreis.an && kreis.an !== kreis.a));
+    if (vergl.length >= 2) {
+      const med = vergl.length === 2 ? Math.min(...vergl.map(g.n)) : median(vergl.map(g.n)), hoch = vergl.filter(k => g.n(k) > med * L.rFaktor + L.rZuschlag);
+      if (hoch.length) add(g, { stufe: 2, titel: `${liste(hoch.map(k => N('durchgang', k)))} hochohmiger als die anderen Leiter`, wert: werte(g, vergl), vergleich: `Vergleichswert der übrigen Leiter ${fmt(med)} Ω`, keys: hoch, limits: ['rFaktor', 'rZuschlag'],
+        ursachen: ['Lockere oder oxidierte Klemme in diesem Leiter', 'Aderendhülse schlecht gepresst, einzelne Litzen abgerissen', 'Schaltkontakt mit Übergangswiderstand', 'Messspitze schlecht aufgesetzt'], weiter: ['Messung mit blanker Kontaktstelle wiederholen.', 'Klemmen dieses Leiters nachziehen und einzeln überbrückend messen.'] });
+    }
+    const soll = leiterErwartet(S.Rl);
+    if (soll && zu.length && g.pos === 'ende') {
+      const h = zu.filter(k => g.z(k) > soll);
+      if (h.length === zu.length) add(g, { stufe: 2, titel: 'Leiterwiderstand höher als Länge und Querschnitt erwarten lassen', wert: werte(g, h), vergleich: `Gerechnet ${fmt(S.Rl)} Ω, auffällig ab ${fmt(soll)} Ω`, keys: h, limits: ['kappaCu', 'rFaktor', 'rZuschlag'],
+        ursachen: ['Leitung länger oder dünner als eingetragen', 'Messleitungen nicht abgeglichen', 'Gemeinsame Übergangsstelle, z. B. Steckverbinder', 'Hin- und Rückleiter zusammen gemessen'], weiter: ['Messleitungen kurzschließen und Nullabgleich machen.', 'Länge und Querschnitt im Stromkreis kontrollieren.'] });
+    }
+  }
+
+  // ================= Schutzleiter =================
+  function pe(g) {
+    const r = g.z('PE'); if (!da(r)) return;
+    const soll = leiterErwartet(S.Rpe), lim = soll ?? L.peRicht;
+    const vgl = soll ? `Gerechnet ${fmt(S.Rpe)} Ω, auffällig ab ${fmt(soll)} Ω` : `Allgemeiner Richtwert ${fmt(L.peRicht)} Ω, weil Länge oder Querschnitt fehlt`;
+    const limits = soll ? [kreis.material === 'al' ? 'kappaAl' : 'kappaCu', 'rFaktor', 'rZuschlag'] : ['peRicht'];
+    const loc = eingrenzen(alle, 'pe', x => { const v = x.z('PE'); return !da(v) ? undefined : v === Infinity || v > (x.pos === 'ende' ? lim : Math.max(L.rZuschlag, lim)); }, L.tage, g);
+    const next = ['Vom Schrank aus Punkt für Punkt messen: PE-Schiene, Abgangsklemme, Zwischenklemme, Gehäuse.', 'PE-Klemmen auf festen Sitz, Lack und Korrosion ansehen.', 'Danach Schleifenimpedanz L gegen PE und L gegen N vergleichen.'];
+    if (r === Infinity) return add(g, { stufe: 3, titel: 'Schutzleiter ohne Durchgang', wert: M(g, 'PE'), vergleich: vgl, keys: ['PE'], limits, ort: loc || offen(), weiter: next,
+      ursachen: ['PE nicht aufgelegt oder Ader unterbrochen', 'Messspitze auf Lack oder Eloxal', 'Gemessenes Teil gar nicht mit PE verbunden (z. B. Schutzklasse II)'] });
+    if (g.gt('PE') || r > lim) return add(g, { stufe: r > lim * 3 ? 3 : 2, titel: 'Schutzleiterwiderstand auffällig hoch', wert: M(g, 'PE'), vergleich: vgl, keys: ['PE'], limits, ort: loc || offen(), weiter: ['Messleitungen abgleichen und auf blankem Metall neu messen.', ...next],
+      ursachen: ['Lockere oder korrodierte PE-Klemme', 'Lack unter der Erdungsschraube, Kontaktscheibe fehlt', 'PE-Querschnitt kleiner oder Leitung länger als eingetragen', 'Messleitungswiderstand nicht abgezogen'] });
+    if (S.Rpe > 0.1 && r < S.Rpe * 0.5 && g.pos === 'ende') add(g, { stufe: 0, titel: 'Schutzleiterwert niedriger als das Kabel allein haben kann', wert: M(g, 'PE'), vergleich: `Gerechnet nur für das Kabel ${fmt(S.Rpe)} Ω`, keys: ['PE'], limits: ['kappaCu'],
+      ursachen: ['Parallelweg über Maschinengestell, Potentialausgleich, Schirm oder Rohre', 'Eingetragene Länge oder Querschnitt stimmt nicht'], weiter: ['Wenn der PE im Kabel selbst nachgewiesen werden soll: PE an einem Ende abklemmen und nur die Ader messen (nur spannungsfrei!).'], ort: { klar: false, text: 'Achtung: Ein Parallelweg kann einen unterbrochenen PE im Kabel verdecken.' } });
+  }
+
+  // ================= Schleifenimpedanz =================
+  function zs(g) {
+    const pk = ph.map(p => p + '-PE').filter(k => da(g.z(k))), nk = ph.map(p => p + '-N').filter(k => da(g.z(k)));
+    const next = ['Am Schrankabgang direkt hinter dem Schutzgerät messen und vergleichen.', 'Zi (L gegen N) mitmessen, um PE-Weg und Außenleiter zu trennen.', 'Klemmen im Fehlerweg prüfen: Außenleiter, PE-Schiene, Zwischenklemmen.'];
+    const zsLimits = [...(S.mLimit ? [S.mLimit] : []), 'zsFaktor'];
+    const istTT = kreis.netz === 'TT';
+    if (pk.length && istTT && kreis.idn > 0) {
+      const ra = L.uBeruehr / (kreis.idn / 1000), h = pk.filter(k => g.z(k) > ra);
+      if (h.length) add(g, { stufe: 3, titel: 'TT-Netz: Schleife zu hochohmig für den eingetragenen RCD', wert: werte(g, h), vergleich: `${fmt(L.uBeruehr)} V / ${fmt(kreis.idn)} mA = ${fmt(ra)} Ω`, keys: h, limits: ['uBeruehr'], ursachen: ['Erder schlecht oder ausgetrocknet', 'Erdungsleitung oder PE unterbrochen', 'Lockere Klemme an der Haupterdungsschiene'], weiter: ['Erdungswiderstand messen.', 'PE vom Verbraucher bis zur Haupterdungsschiene prüfen.'] });
+    } else if (pk.length && istTT) add(g, { stufe: 1, titel: 'TT-Netz: RCD-Daten fehlen für die Bewertung', wert: werte(g, pk), keys: pk, weiter: ['IΔn des RCD im Stromkreis eintragen.'], ort: { klar: false, text: 'Noch nicht bewertbar.' } });
+    else if (pk.length && kreis.netz === 'IT') add(g, { stufe: 1, titel: 'IT-Netz: automatische Bewertung nicht möglich', wert: werte(g, pk), keys: pk, weiter: ['Isolationsüberwachung und Bedingungen für den zweiten Fehler nach Anlagendokumentation prüfen.'], ort: { klar: false, text: 'Diese Version bewertet Zs nur für TN und TT.' } });
+    else if (pk.length && !S.Ia) add(g, { stufe: 1, titel: 'Schleifenimpedanz noch nicht bewertbar', wert: werte(g, pk), keys: pk, weiter: ['Schutzgerät (Typ und In) oder den Abschaltstrom Ia laut Datenblatt im Stromkreis eintragen.'], ort: { klar: false, text: 'Ohne Daten des Schutzgeräts gibt es keinen Vergleichswert.' } });
+
+    const lim = !istTT && kreis.netz !== 'IT' ? S.Zs : undefined;
+    const hoch = lim ? pk.filter(k => g.z(k) > lim || g.gt(k)) : [];
+    const alleN = nk.length ? nk.map(g.n).filter(da) : [], alleP = pk.map(g.n).filter(da);
+    // Wo im Weg? Zs gegen Zi
+    const pfad = () => {
+      if (!alleN.length || !alleP.length) return null;
+      const paar = ph.filter(p => da(g.n(p + '-PE')) && da(g.n(p + '-N')));
+      if (!paar.length) return null;
+      const d = paar.map(p => g.n(p + '-PE') - g.n(p + '-N')), zi = Math.max(...paar.map(p => g.n(p + '-N')));
+      const spielraum = 0.3 + zi * 0.5;
+      if (d.every(x => x > spielraum)) return { art: 'pe', text: 'L gegen N ist deutlich besser als L gegen PE. Der Außenleiter ist damit eher in Ordnung, der Fehler liegt am ehesten im Schutzleiterweg.' };
+      if (paar.length > 1 && d.some(x => x > spielraum)) return { art: 'mess', text: 'Der Unterschied zwischen Zs und Zi betrifft nicht alle Außenleiter gleich. PE ist für alle derselbe, das passt nicht ganz zusammen: Messung wiederholen.' };
+      return { art: 'l', text: 'L gegen N ist ähnlich hoch. Der Fehler liegt eher im Außenleiter, in der Zuleitung oder die Leitung ist einfach lang bzw. dünn.' };
+    };
+    const strecke = lim && hoch.length ? eingrenzen(alle, 'zs', x => { const v = hoch.map(k => x.z(k)).filter(da); return v.length ? v.some(y => y > lim) : undefined; }, L.tage, g) : null;
+    if (hoch.length) {
+      const p = pfad(), roh = hoch.some(k => g.z(k) > S.ZsRoh);
+      const rcdDa = kreis.idn > 0;
+      add(g, { stufe: roh && !rcdDa ? 3 : 2, titel: roh ? 'Schleifenimpedanz zu hoch: Überstromschutz löst evtl. nicht rechtzeitig aus' : 'Schleifenimpedanz über dem Wert mit Sicherheitsreserve', wert: werte(g, hoch), keys: hoch, limits: zsLimits,
+        vergleich: `U0 / Ia = ${fmt(S.U0)} V / ${fmt(S.Ia)} A = ${fmt(S.ZsRoh)} Ω, mit Faktor ${fmt(L.zsFaktor, 3)}: ${fmt(lim)} Ω`,
+        ursachen: [...(p?.art === 'pe' ? ['Lockere oder korrodierte PE-Verbindung', 'PE-Querschnitt zu klein'] : p?.art === 'l' ? ['Lockere Klemme im Außenleiter', 'Schütz- oder Schalterkontakt mit Übergangswiderstand', 'Hohe Netzimpedanz vor dem Schrank'] : ['Lockere Klemme im Außenleiter oder PE', 'Hohe Netzimpedanz vor dem Schrank']), 'Leitung zu lang oder Querschnitt zu klein für dieses Schutzgerät', 'Schutzgerät mit zu trägem Verhalten (z. B. C statt B)', ...(rcdDa ? ['Hinweis: Ein RCD ist eingetragen. Ob er die Abschaltung hier übernehmen darf, musst du anhand der Anlage und Norm beurteilen.'] : [])],
+        ort: { klar: !!(p && p.art !== 'mess') || !!strecke, text: [strecke?.text, p?.text].filter(Boolean).join(' ') || ORT_OFFEN }, weiter: next });
+    }
+    // Außenleiter untereinander
+    for (const [ks, name] of [[pk, 'PE'], [nk, 'N']]) {
+      const v = ks.filter(k => da(g.n(k)));
+      if (v.length < 3) continue;
+      const med = median(v.map(g.n)), aus = v.filter(k => g.n(k) > med * 1.3 + 0.1);
+      if (aus.length) { const andere = aus.every(k => { const o = k.replace(name === 'PE' ? '-PE' : '-N', name === 'PE' ? '-N' : '-PE'); const x = g.n(o); return !da(x) || x > med * 1.2; });
+        add(g, { stufe: 2, titel: `${liste(aus.map(k => k.split('-')[0]))} hat höhere Schleifenimpedanz als die anderen Außenleiter`, wert: werte(g, v), vergleich: `Mittlerer Wert ${fmt(med)} Ω`, keys: aus, limits: [],
+          ursachen: ['Lockere Klemme in diesem Außenleiter', 'Kontakt von Schütz, Motorschutz oder Sicherungshalter verschlissen', 'Messspitze schlecht aufgesetzt'],
+          ort: andere ? { klar: true, text: `${name} ist für alle Außenleiter gemeinsam, darum liegt die Ursache am ehesten im Weg von ${liste(aus.map(k => k.split('-')[0]))} selbst. An welcher Klemme, zeigt erst die abschnittsweise Messung.` } : offen('Zs und Zi passen nicht zusammen, Messung wiederholen.'),
+          weiter: ['Spannungsfall unter Last über jede Klemme und jeden Schaltkontakt dieses Außenleiters messen.', ...next.slice(0, 1)] }); }
+    }
+    // Zu gut um wahr zu sein
+    if (g.pos === 'ende' && S.Rl && S.Rpe && S.Rl + S.Rpe > 0.2) {
+      const kl = pk.filter(k => g.z(k) < (S.Rl + S.Rpe) * 0.7);
+      if (kl.length) add(g, { stufe: 0, titel: 'Schleifenimpedanz kleiner als die Leitung allein', wert: werte(g, kl), vergleich: `Hin- und Rückweg der Leitung gerechnet ${fmt(S.Rl + S.Rpe)} Ω`, keys: kl, limits: ['kappaCu'], ursachen: ['Länge oder Querschnitt falsch eingetragen', 'Nicht am Leitungsende gemessen', 'Parallelweg über Gestell oder Potentialausgleich'], weiter: ['Messort und Leitungsdaten kontrollieren.'], ort: { klar: false, text: 'Betrifft eher Messung oder Leitungsdaten.' } });
+    }
+    // Schutzleiterwiderstand passt nicht zur Schleife
+    const rp = finde('pe', x => x.pos === g.pos && g.pos && nah(x, g) && da(x.z('PE')))[0];
+    if (rp && alleP.length) { const zmin = Math.min(...alleP), r = rp.z('PE');
+      if (r > zmin * 1.3 + 0.1) add(g, { stufe: 0, titel: 'Schutzleiter und Schleifenimpedanz widersprechen sich', wert: `RPE ${messText(rp.w.PE, 'Ω')}, Zs ab ${fmt(zmin)} Ω`, vergleich: 'Die Schleife enthält den Schutzleiter und kann nicht kleiner sein', keys: pk, limits: [], ursachen: ['Messspitze bei der Schutzleitermessung schlecht aufgesetzt oder kein Nullabgleich', 'Parallelweg, der bei der Schleifenmessung mitwirkt', 'Unterschiedliche Messpunkte'], weiter: ['Schutzleiter am selben Punkt wie Zs neu messen.'], ort: { klar: false, text: 'Einer der beiden Werte stimmt vermutlich nicht.' } }); }
+    // Anfang/Ende gegen gerechnete Leitung
+    if (g.pos === 'ende' && S.Rl && S.Rpe) { const a = finde('zs', x => x.pos === 'anfang' && nah(x, g))[0];
+      if (a) { const soll = (S.Rl + S.Rpe), zuv = pk.filter(k => da(a.z(k)) && g.z(k) - a.z(k) > soll * L.rFaktor + 2 * L.rZuschlag);
+        if (zuv.length) add(g, { stufe: 2, titel: 'Schleifenimpedanz steigt auf der Strecke stärker als erwartet', wert: zuv.map(k => `${N('zs', k)}: ${M(a, k)} → ${M(g, k)}`).join(' · '), vergleich: `Für die Leitung gerechnet etwa ${fmt(soll)} Ω Zuwachs`, keys: zuv, limits: ['kappaCu', 'rFaktor', 'rZuschlag'], ursachen: ['Übergangswiderstand an Zwischenklemme oder Stecker', 'Leitung länger oder dünner als eingetragen'], ort: { klar: true, text: 'Die Ursache liegt am ehesten zwischen Schrankabgang und Messpunkt am Ende.' }, weiter: ['Zwischenklemmen einzeln prüfen.', 'Leitungslänge und Querschnitt kontrollieren.'] }); } }
+  }
+
+  // ================= Netzspannung =================
+  function spannung(g) {
+    const tol = L.uTol / 100, U0 = S.U0, z = g.n;
+    if (S.sys === 'dc') { const u = z('P-M');
+      if (da(u) && Math.abs(u - U0) > U0 * tol) add(g, { stufe: Math.abs(u) < U0 * 0.5 ? 3 : 2, titel: u < 0 ? 'Plus und Minus vertauscht' : Math.abs(u) < U0 * 0.5 ? 'Steuerspannung fehlt oder bricht ein' : u < U0 ? 'Gleichspannung zu niedrig' : 'Gleichspannung zu hoch', wert: M(g, 'P-M'), vergleich: `Nennspannung ${fmt(U0)} V ± ${fmt(L.uTol)} % (Toleranz hier: Gerätedatenblatt beachten)`, keys: ['P-M'], limits: ['uTol'], ursachen: u < 0 ? ['Messleitungen oder Adern vertauscht'] : u < U0 ? ['Netzteil überlastet oder in Strombegrenzung', 'Kurzschluss in einem Abgang', 'Zu langer oder dünner Leiter', 'Sicherung oder elektronischer Schutz ausgelöst'] : ['Netzteil falsch eingestellt oder defekt', 'Rückspeisung durch einen Antrieb'], ort: eingrenzen(alle, 'spannung', x => da(x.z('P-M')) ? Math.abs(x.z('P-M') - U0) > U0 * tol : undefined, L.tage, g) || offen(), weiter: ['Direkt am Netzteilausgang messen.', 'Abgänge einzeln abschalten und die Spannung beobachten.'] });
+      return; }
+    const un = ph.map(p => [p, z(p + '-N')]).filter(x => da(x[1])), up = ph.map(p => [p, z(p + '-PE')]).filter(x => da(x[1]));
+    const npe = z('N-PE'), LL = S.sys === '3' ? ['L1-L2', 'L2-L3', 'L1-L3'].filter(k => da(z(k))) : [];
+    const Ull = S.Ull, fehlt = u => u < U0 * 0.2, okU = u => Math.abs(u - U0) <= U0 * tol, okLL = u => Math.abs(u - Ull) <= Ull * tol;
+    const ortFuer = keys => eingrenzen(alle, 'spannung', x => { const v = keys.map(k => x.z(k)).filter(da); if (!v.length) return undefined; return keys.some(k => da(x.z(k)) && !(LL.includes(k) || /^L\d-L\d$/.test(k) ? okLL(x.z(k)) : okU(x.z(k)))); }, L.tage, g);
+    let erklaert = new Set();
+
+    // 1~: L und N vertauscht / PE offen
+    if (S.sys === '1') {
+      const u = z('L1-N'), e = z('L1-PE');
+      if (da(u) && da(e) && okU(u) && fehlt(e) && da(npe) && okU(npe)) { erklaert = new Set(['L1-PE', 'N-PE']); add(g, { stufe: 3, titel: 'L und N sind vertauscht', wert: werte(g, ['L1-N', 'L1-PE', 'N-PE']), keys: ['L1-PE', 'N-PE'], ursachen: ['L und N an einer Klemme oder Steckdose getauscht', 'Zuleitung falsch angeschlossen'], ort: ortFuer(['L1-PE']) || offen(), weiter: ['Schrittweise Richtung Einspeisung messen, bis die Zuordnung stimmt.'] }); }
+    }
+    // PE unterbrochen: L-N gut, L-PE auffällig
+    const peAuf = up.filter(([p, u]) => !okU(u) && !erklaert.has(p + '-PE') && da(z(p + '-N')) && okU(z(p + '-N')));
+    if (peAuf.length && peAuf.length === up.length && kreis.netz !== 'IT') {
+      peAuf.forEach(([p]) => erklaert.add(p + '-PE')); erklaert.add('N-PE');
+      add(g, { stufe: 3, titel: 'Schutzleiter hat keine sichere Verbindung', wert: werte(g, [...peAuf.map(([p]) => p + '-PE'), ...(da(npe) ? ['N-PE'] : [])]), vergleich: `L gegen N ist normal, L gegen PE sollte bei geerdetem Netz auch etwa ${fmt(U0)} V sein`, keys: peAuf.map(([p]) => p + '-PE'), limits: ['uTol'],
+        ursachen: ['PE unterbrochen oder nicht aufgelegt (hochohmiges Messgerät zeigt dann Zwischenwerte)', 'Messspitze ohne Kontakt zum PE', 'IT-Netz oder Trenntrafo: dann ist das normal, Netzform im Stromkreis prüfen'], ort: ortFuer(peAuf.map(([p]) => p + '-PE')) || offen(), weiter: ['Sofort klären, Gehäuse nicht als sicher annehmen.', 'Schutzleiterdurchgang spannungsfrei messen.', 'Mit niederohmigem zweipoligem Spannungsprüfer gegenprüfen.'] });
+    }
+    if (S.sys === '3') {
+      const n0 = un.filter(([, u]) => fehlt(u)), llOk = LL.length === 3 && LL.every(k => okLL(z(k)));
+      // N unterbrochen
+      if (un.length === 3 && llOk && un.some(([, u]) => !okU(u))) {
+        const s = Math.max(...un.map(x => x[1])) - Math.min(...un.map(x => x[1]));
+        if (s > U0 * 0.1) { un.forEach(([p]) => erklaert.add(p + '-N')); erklaert.add('N-PE');
+          add(g, { stufe: 3, titel: 'Verdacht auf unterbrochenen Neutralleiter', wert: werte(g, [...un.map(([p]) => p + '-N'), ...LL]), vergleich: 'Außenleiter untereinander sind normal, gegen N aber stark verschoben', keys: un.map(([p]) => p + '-N'), limits: ['uTol'],
+            ursachen: ['N-Klemme locker oder N unterbrochen', 'N-Trennklemme offen', 'PEN-Leiter in der Zuleitung unterbrochen (sehr gefährlich)', 'Messspitze ohne Kontakt zu N'], ort: ortFuer(un.map(([p]) => p + '-N')) || offen(), weiter: ['Einphasige Verbraucher sofort abschalten: Es kann Überspannung bis nahe der Leiterspannung anliegen.', 'N am Schrankeingang, an der N-Schiene und an der Abgangsklemme messen.', 'Kein N ohne Last beurteilen: N-Strom und Spannungsfall über die N-Klemme prüfen.'] }); }
+      }
+      // Außenleiter fehlt / Rückspannung
+      const verd = un.filter(([p, u]) => !erklaert.has(p + '-N') && u < U0 * (1 - tol) && LL.length === 3 && LL.filter(k => k.includes(p)).every(k => !okLL(z(k))) && LL.filter(k => !k.includes(p)).every(k => okLL(z(k))));
+      const weg = [...new Set([...n0.filter(([p]) => !erklaert.has(p + '-N')).map(x => x[0]), ...verd.map(x => x[0]), ...(!un.length ? up.filter(([p, u]) => fehlt(u) && !erklaert.has(p + '-PE')).map(x => x[0]) : [])])];
+      const leicht = weg.length === 1 && da(z(weg[0] + '-N')) && z(weg[0] + '-N') > U0 * 0.8;
+      if (weg.length && !leicht) { const ks = weg.flatMap(p => [p + '-N', p + '-PE', ...LL.filter(k => k.includes(p))]).filter(k => da(g.z(k)));
+        ks.forEach(k => erklaert.add(k));
+        const rueck = weg.some(p => da(z(p + '-N')) && !fehlt(z(p + '-N')));
+        const alleWeg = weg.length === 3;
+        add(g, { stufe: 3, titel: alleWeg ? 'Alle Außenleiter spannungslos' : `Außenleiter ${liste(weg)} fehlt${rueck ? ' (Rückspannung sichtbar)' : ''}`, wert: werte(g, [...new Set(ks)]), keys: [...new Set(ks)], limits: [],
+          ursachen: alleWeg ? ['Schutzgerät oder Hauptschalter aus bzw. ausgelöst', 'Einspeisung fehlt', 'N-Bezug beim Messen fehlt'] : ['Sicherung oder ein Pol des Schutzgeräts ausgelöst', 'Schützkontakt oder Motorschutz-Pol defekt', 'Lockere Klemme oder Aderbruch in diesem Außenleiter', ...(rueck ? ['Die Restspannung kommt vermutlich über Motorwicklungen oder andere Verbraucher zurück'] : []), 'Fehler schon in der Einspeisung'],
+          ort: ortFuer(weg.map(p => p + '-N').filter(k => da(z(k)))) || offen(), weiter: ['Vor und nach jedem Schaltgerät messen: Sicherung, Schütz, Motorschutz, Klemme.', 'Antriebe ausschalten: Motoren überhitzen bei zwei Außenleitern.', 'Messpunkt Schrankabgang und Verbraucher vergleichen.'] }); }
+      // zwei Klemmen, ein Außenleiter
+      for (const k of LL) { const [a, b] = k.split('-'); if (z(k) < Ull * 0.1 && da(z(a + '-N')) && da(z(b + '-N')) && okU(z(a + '-N')) && okU(z(b + '-N'))) { erklaert.add(k);
+        add(g, { stufe: 3, titel: `${a} und ${b} führen denselben Außenleiter`, wert: werte(g, [k, a + '-N', b + '-N']), keys: [k], ursachen: ['Brücke oder Klemmfehler zwischen beiden Leitern', 'Einspeisung nur einphasig gebrückt', 'Rückspeisung über einen Verbraucher bei fehlendem Außenleiter'], ort: ortFuer([k]) || offen(), weiter: ['Brücken in Klemmleiste und Kammschiene kontrollieren.', 'Drehfeld prüfen: Es darf dann nicht erkennbar sein.'] }); } }
+      // passt √3?
+      for (const k of LL) { const [a, b] = k.split('-'), ua = z(a + '-N'), ub = z(b + '-N'); if (!da(ua) || !da(ub) || erklaert.has(k) || erklaert.has(a + '-N') || erklaert.has(b + '-N')) continue;
+        const soll = Math.sqrt(ua * ua + ub * ub + ua * ub);
+        if (Math.abs(z(k) - soll) > soll * 0.08) { erklaert.add(k); add(g, { stufe: 0, titel: `${N('spannung', k)} passt nicht zu den Werten gegen N`, wert: werte(g, [k, a + '-N', b + '-N']), vergleich: `Bei 120° Versatz wären etwa ${fmt(soll)} V zu erwarten`, keys: [k], ursachen: ['Zahlendreher oder falscher Messpunkt', 'Werte bei unterschiedlicher Last gemessen', 'N-Potential verschoben'], weiter: ['Alle sechs Spannungen direkt nacheinander neu messen.'], ort: { klar: false, text: 'Betrifft zuerst die Messung.' } }); } }
+      // Unsymmetrie
+      const frei = un.filter(([p, u]) => !erklaert.has(p + '-N') && okU(u));
+      if (frei.length === 3) { const mit = frei.reduce((s, x) => s + x[1], 0) / 3, ab = frei.map(([p, u]) => [p, (u - mit) / mit * 100]), aus = ab.filter(x => Math.abs(x[1]) > L.uUnsym);
+        if (aus.length) { const t = aus.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))[0]; add(g, { stufe: 2, titel: `Spannungen ungleich, am stärksten ${t[0]}`, wert: werte(g, frei.map(([p]) => p + '-N')), vergleich: `Mittelwert ${fmt(mit)} V, Abweichung ${fmt(t[1], 2)} %`, keys: [t[0] + '-N'], limits: ['uUnsym'], ursachen: ['Ungleiche einphasige Belastung', 'Übergangswiderstand in einem Außenleiter', 'N-Verbindung mit Übergangswiderstand', 'Ungleichheit kommt schon aus dem Netz'], ort: eingrenzen(alle, 'spannung', x => { const v = ph.map(p => x.z(p + '-N')); if (!v.every(da)) return undefined; const m = (v[0] + v[1] + v[2]) / 3; return v.some(y => Math.abs(y - m) / m * 100 > L.uUnsym); }, L.tage, g) || offen(), weiter: ['Mit und ohne Last messen und vergleichen.', 'Ströme aller Außenleiter und N messen.'] }); } }
+    }
+    // Toleranz für alles Übrige
+    const rest = [...un.map(([p]) => p + '-N'), ...LL, ...up.map(([p]) => p + '-PE')].filter(k => !erklaert.has(k) && !(LL.includes(k) ? okLL(z(k)) : okU(z(k))));
+    if (rest.length) { const u = rest.map(k => z(k) / (LL.includes(k) ? Ull : U0)), tief = u.every(x => x < 1), null1 = S.sys === '1' && rest.some(k => fehlt(z(k)));
+      const nOff = S.sys === '1' && fehlt(z('L1-N') ?? U0) && okU(z('L1-PE') ?? 0);
+      const lOff = null1 && !nOff;
+      add(g, { stufe: lOff || nOff || u.some(x => x > 1 + tol) ? 3 : 2, titel: nOff ? 'Neutralleiter vermutlich unterbrochen' : lOff ? 'Außenleiter spannungslos' : tief ? 'Spannung zu niedrig' : u.every(x => x > 1) ? 'Spannung zu hoch' : 'Spannungen außerhalb der Toleranz', wert: werte(g, rest), vergleich: `Nennspannung ${fmt(U0)} V${LL.length ? ` / ${fmt(Ull, 3)} V` : ''} ± ${fmt(L.uTol)} %`, keys: rest, limits: ['uTol'],
+        ursachen: nOff ? ['N-Klemme locker oder N unterbrochen', 'N auf falscher Schiene, z. B. vor/nach einem anderen RCD'] : lOff ? ['Schutzgerät ausgelöst oder Schalter offen', 'Klemme locker oder Ader unterbrochen'] : tief ? ['Spannungsfall durch lange oder dünne Leitung', 'Übergangswiderstand an Klemme oder Schaltkontakt', 'Netzspannung schon an der Einspeisung zu niedrig', 'Überlast'] : ['Netzspannung an der Einspeisung zu hoch', 'N verschoben oder unterbrochen', 'Trafoanzapfung falsch', 'Nennspannung im Stromkreis falsch eingetragen'],
+        ort: ortFuer(rest) || offen(), weiter: ['Dieselbe Messung an der Einspeisung und am Schrankabgang machen.', 'Mit und ohne Last vergleichen.'] }); }
+    // N-PE
+    if (da(npe) && Math.abs(npe) > L.nPe && !erklaert.has('N-PE') && kreis.netz !== 'IT') add(g, { stufe: Math.abs(npe) > L.uBeruehr ? 3 : 2, titel: 'Spannung zwischen N und PE', wert: M(g, 'N-PE'), vergleich: `Auffällig ab ${fmt(L.nPe)} V`, keys: ['N-PE'], limits: ['nPe'], ursachen: ['Spannungsfall am N durch hohen Rückstrom oder Oberschwingungen', 'N-Klemme mit Übergangswiderstand', 'PE hochohmig oder unterbrochen', 'TT-Netz: Verschiebung gegen den Anlagenerder'], ort: eingrenzen(alle, 'spannung', x => da(x.z('N-PE')) ? Math.abs(x.z('N-PE')) > L.nPe : undefined, L.tage, g) || offen(), weiter: ['N-Strom messen.', 'Messung ohne Last wiederholen: Verschwindet die Spannung, ist es eher Spannungsfall am N.', 'Schutzleiterdurchgang prüfen.'] });
+
+    // ohne/unter Last
+    if (g.zustand === 'ein') { const o = finde('spannung', x => x.zustand === 'aus' && x.pos === g.pos && nah(x, g))[0];
+      if (o) { const d = ph.map(p => p + '-N').concat(LL).filter(k => da(z(k)) && da(o.z(k)) && o.z(k) > 0).map(k => [k, (o.z(k) - z(k)) / o.z(k) * 100]), aus = d.filter(x => x[1] > L.duGesamt);
+        if (aus.length) { const ein = aus.length < d.length && d.length >= 2; add(g, { stufe: 2, titel: ein ? `Unter Last bricht ${liste(aus.map(x => N('spannung', x[0])))} ein` : 'Spannung bricht unter Last ein', wert: aus.map(x => `${N('spannung', x[0])}: ${M(o, x[0])} → ${M(g, x[0])} (−${fmt(x[1], 2)} %)`).join(' · '), vergleich: `Vergleichswert ${fmt(L.duGesamt)} % (als Orientierung)`, keys: aus.map(x => x[0]), limits: ['duGesamt'], ursachen: [ein ? 'Übergangswiderstand nur in diesem Leiter: Klemme, Schützkontakt, Sicherungshalter' : 'Leitung zu lang oder zu dünn', ...(ein ? [] : ['Gemeinsame Übergangsstelle, z. B. N', 'Schwache Einspeisung oder Überlast'])], ort: eingrenzen(alle, 'spannung', () => undefined, L.tage, g) || offen('Dafür unter gleicher Last am Schrankabgang und am Verbraucher messen.'), weiter: ['Unter Last den Spannungsfall direkt über Klemmen und Kontakte messen (mV-Bereich).', 'Klemmen auf Erwärmung prüfen, z. B. mit Wärmebild.'] }); } } }
+    // Anfang/Ende unter gleicher Last
+    if (g.pos === 'ende' && g.zustand === 'ein') { const a = finde('spannung', x => x.pos === 'anfang' && x.zustand === 'ein' && nah(x, g))[0];
+      if (a) { const d = [...ph.map(p => p + '-N'), ...LL].filter(k => da(z(k)) && da(a.z(k)) && a.z(k) > 0 && !erklaert.has(k)).map(k => [k, (a.z(k) - z(k)) / a.z(k) * 100]), aus = d.filter(x => x[1] > L.duVerbraucher);
+        if (aus.length) add(g, { stufe: 2, titel: 'Zu viel Spannungsfall auf der Leitung', wert: aus.map(x => `${N('spannung', x[0])}: ${M(a, x[0])} → ${M(g, x[0])} (−${fmt(x[1], 2)} %)`).join(' · '), vergleich: `Eingestellt nach der Messeinrichtung ${fmt(L.duVerbraucher)} %`, keys: aus.map(x => x[0]), limits: ['duVerbraucher'], ursachen: ['Leitung zu lang oder zu dünn für den Strom', 'Zwischenklemme oder Stecker mit Übergangswiderstand'], ort: { klar: true, text: 'Der Spannungsfall entsteht zwischen Schrankabgang und Verbraucher.' }, weiter: ['Spannungsfall im Rechner nachrechnen und vergleichen.', 'Liegt der Messwert klar über dem Rechenwert: Klemmen suchen.'] }); } }
+  }
+
+  // ================= Drehfeld =================
+  function drehfeld(g) {
+    const r = g.extra.richtung; if (!r || r === 'rechts') return;
+    const loc = eingrenzen(alle, 'drehfeld', x => x.extra.richtung ? x.extra.richtung !== 'rechts' : undefined, L.tage, g);
+    if (r === 'links') add(g, { stufe: 2, titel: 'Linksdrehfeld', wert: 'Drehfeld links', vergleich: 'Üblich ist rechts', ursachen: ['Zwei Außenleiter vertauscht', 'Absichtlich gedreht, um die Motordrehrichtung anzupassen'], ort: loc || offen(), weiter: ['Vor dem Einschalten von Motoren, Pumpen und Verdichtern Drehrichtung klären.', 'Drehfeld an der Einspeisung und am Abgang messen.', 'Zum Korrigieren zwei Außenleiter tauschen (spannungsfrei).'] });
+    else add(g, { stufe: 3, titel: 'Kein Drehfeld erkennbar', wert: 'Drehfeld nicht erkennbar', ursachen: ['Ein Außenleiter fehlt', 'Zwei Klemmen führen denselben Außenleiter', 'Messspitze ohne Kontakt'], ort: loc || offen(), weiter: ['Alle Außenleiter gegeneinander und gegen N messen.'] });
+  }
+
+  // ================= RCD =================
+  function rcd(g) {
+    const idn = kreis.idn, ex = g.extra, ia = g.z('ia'), t1 = g.z('t1'), t5 = g.z('t5'), ub = g.z('ub');
+    const peZu = finde('pe', x => nah(x, g) && (x.z('PE') === Infinity || x.z('PE') > 50))[0];
+    if (ex.ausgeloest === 'nein') add(g, { stufe: 3, titel: 'RCD löst bei IΔn nicht aus', wert: 'keine Auslösung', keys: [], ursachen: [...(peZu ? ['Schutzleiter ist hochohmig oder unterbrochen: Dann fließt der Prüfstrom gar nicht, der RCD kann trotzdem in Ordnung sein'] : []), 'RCD defekt oder mechanisch fest', 'N und PE hinter dem RCD verbunden', 'Falsche Prüfstromform oder falsches IΔn am Messgerät eingestellt', 'Stromkreis hängt gar nicht an diesem RCD', 'Prüfstrom fließt nicht, weil PE keinen Kontakt hat'], ort: peZu ? { klar: false, text: 'Zuerst den Schutzleiter klären, dann den RCD beurteilen.' } : offen(), weiter: ['Stromkreis bis zur Klärung nicht als geschützt ansehen.', 'Prüfung direkt an den Abgangsklemmen des RCD wiederholen: Löst er dort aus, liegt es an der Installation.', 'Abgänge abklemmen und N-PE-Isolation messen.', 'Prüftaste betätigen.'] });
+    if (ex.taste === 'nein') add(g, { stufe: 3, titel: 'Prüftaste löst den RCD nicht aus', wert: 'Prüftaste ohne Funktion', ursachen: ['RCD defekt', 'RCD ohne Spannung oder nicht alle nötigen Pole angeschlossen (Prüfkreis bekommt keine Spannung)'], ort: { klar: true, text: 'Betrifft am ehesten den RCD selbst oder seinen Anschluss.' }, weiter: ['Spannung an den RCD-Klemmen messen.', 'Anschlussbild am Gerät kontrollieren.', 'Mit Messgerät direkt am RCD prüfen, sonst tauschen.'] });
+    const form = ex.form || 'ac', [mi, ma] = { ac: ['rcdImin', 'rcdImax'], pdc: ['rcdIminP', 'rcdImaxP'], dc: ['rcdIminD', 'rcdImaxD'] }[form];
+    if (form === 'dc' && kreis.rcdTyp && kreis.rcdTyp !== 'B') add(g, { stufe: 0, titel: `Prüfstrom glatt DC passt nicht zu RCD Typ ${kreis.rcdTyp}`, wert: 'Prüfstrom glatt DC', ursachen: ['Messgerät falsch eingestellt', 'RCD-Typ im Stromkreis falsch eingetragen'], weiter: ['Typ am RCD ablesen und Prüfstrom passend wählen.'], ort: { klar: false, text: 'Betrifft die Messung.' } });
+    if (form === 'pdc' && kreis.rcdTyp === 'AC') add(g, { stufe: 0, titel: 'Prüfstrom pulsierend DC passt nicht zu RCD Typ AC', wert: 'Prüfstrom pulsierend DC', ursachen: ['Messgerät falsch eingestellt', 'RCD-Typ falsch eingetragen'], weiter: ['Typ am RCD ablesen.'], ort: { klar: false, text: 'Betrifft die Messung.' } });
+    if ((da(ia) || da(t1) || da(t5)) && !(idn > 0) && da(ia)) add(g, { stufe: 1, titel: 'Auslösestrom noch nicht bewertbar', wert: M(g, 'ia'), keys: ['ia'], weiter: ['IΔn des RCD im Stromkreis eintragen.'], ort: { klar: false, text: 'Es fehlt der Vergleichswert.' } });
+    if (da(ia) && idn > 0) { const x = ia / idn, v = `Erwartet ${fmt(L[mi] * idn)} bis ${fmt(L[ma] * idn)} mA bei IΔn = ${fmt(idn)} mA`;
+      if (x > L[ma]) add(g, { stufe: 3, titel: 'RCD löst erst bei zu hohem Strom aus', wert: M(g, 'ia'), vergleich: v, keys: ['ia'], limits: [ma], ursachen: ['RCD defekt oder gealtert', 'Falsches IΔn oder falsche Stromform eingestellt', 'N-PE-Verbindung hinter dem RCD: Teil des Prüfstroms fließt am RCD vorbei'], weiter: ['Direkt am RCD mit abgeklemmten Abgängen wiederholen.', 'N-PE-Isolation der Abgänge messen.'] });
+      else if (x < L[mi]) { const isoGut = finde('iso', y => nah(y, g) && Object.keys(y.w).filter(k => k.endsWith('-PE')).length).some(y => Object.keys(y.w).filter(k => k.endsWith('-PE')).every(k => y.z(k) >= S.iso));
+        add(g, { stufe: 2, titel: 'RCD löst schon bei zu kleinem Strom aus', wert: M(g, 'ia'), vergleich: v, keys: ['ia'], limits: [mi], ursachen: ['Vorhandener Ableitstrom in der Anlage zählt mit (Filter, Umrichter, lange geschirmte Kabel)', ...(isoGut ? ['Isolation ist laut Messung gut: das spricht für kapazitive Ableitströme statt Isolationsfehler'] : ['Beginnender Isolationsfehler in einem Abgang']), 'RCD zu empfindlich oder defekt'], weiter: ['Abgänge abklemmen und direkt am RCD messen.', 'Differenzstrom im Betrieb mit Leckstromzange messen.', 'Abgänge einzeln zuschalten, bis der Verursacher gefunden ist.'], ort: offen('Direkt am RCD ohne Abgänge messen: Ist der Wert dort normal, liegt es an einem Abgang.') }); } }
+    const zeit = (k, t, n, sMin, sMax, std) => { if (!da(t)) return; const s = !!kreis.rcdS, max = L[s ? sMax : std];
+      if (t > max) add(g, { stufe: 3, titel: `RCD löst zu langsam aus (${n} × IΔn)`, wert: M(g, k), vergleich: `Höchstens ${fmt(max)} ms${s ? ' (selektiv)' : ''}`, keys: [k], limits: [s ? sMax : std], ursachen: ['RCD defekt, verschmutzt oder lange nicht betätigt', ...(s ? [] : ['RCD ist ein selektiver Typ [S], im Stromkreis aber nicht so eingetragen']), 'Falsche Einstellung am Messgerät'], ort: { klar: false, text: 'Am ehesten der RCD selbst. Sicher ist das erst, wenn direkt am RCD gemessen wurde.' }, weiter: ['Prüftaste mehrmals betätigen und neu messen.', 'Direkt an den RCD-Klemmen messen, bei gleichem Ergebnis RCD tauschen.'] });
+      else if (s && t < L[sMin]) add(g, { stufe: 2, titel: `Selektiver RCD löst zu schnell aus (${n} × IΔn)`, wert: M(g, k), vergleich: `Mindestens ${fmt(L[sMin])} ms bei Typ [S]`, keys: [k], limits: [sMin], ursachen: ['RCD ist kein selektiver Typ', 'Ein nachgeschalteter RCD hat ausgelöst'], weiter: ['Kennzeichnung [S] am Gerät prüfen.', 'Nachsehen, welcher RCD wirklich ausgelöst hat.'], ort: { klar: false, text: 'Zuerst klären, welcher RCD ausgelöst hat.' } }); };
+    zeit('t1', t1, 1, 'rcdS1min', 'rcdS1max', 'rcdT1'); zeit('t5', t5, 5, 'rcdS5min', 'rcdS5max', 'rcdT5');
+    if (da(t1) && da(t5) && t5 > t1 * 1.5) add(g, { stufe: 0, titel: 'Zeit bei 5 × IΔn länger als bei 1 × IΔn', wert: `${M(g, 't1')} / ${M(g, 't5')}`, keys: ['t1', 't5'], ursachen: ['Werte vertauscht eingetragen'], weiter: ['Eingabe kontrollieren und Messung wiederholen.'], ort: { klar: false, text: 'Betrifft die Messung.' } });
+    if (ex.halb === 'ja') add(g, { stufe: 2, titel: 'RCD löst schon bei halbem Bemessungsstrom aus', wert: '½ × IΔn: ausgelöst', ursachen: ['Vorhandener Ableitstrom der Anlage kommt dazu', 'Isolationsfehler in einem Abgang', 'RCD defekt'], limits: ['rcdImin'], weiter: ['Test ohne Abgänge wiederholen.', 'Differenzstrom im Betrieb messen.', 'Isolation der Abgänge messen.'] });
+    if (da(ub) && ub > L.uBeruehr) add(g, { stufe: 3, titel: 'Berührungsspannung zu hoch', wert: M(g, 'ub'), vergleich: `Eingestellt ${fmt(L.uBeruehr)} V`, keys: ['ub'], limits: ['uBeruehr'], ursachen: ['Erdung oder Schutzleiter hochohmig', 'Erder schlecht (TT-Netz)'], weiter: ['Schutzleiter und Erdungswiderstand messen.'] });
+  }
+
+  // ================= Widerstand / Wicklung =================
+  function widerstand(g) {
+    const soll = Number(g.extra.soll), ks = ['U-V', 'V-W', 'W-U'].filter(k => da(g.n(k))), r = g.z('R');
+    if (ks.length === 3) {
+      const off = ks.filter(k => g.n(k) === Infinity), st = g.extra.schaltung;
+      if (off.length === 3) add(g, { stufe: 3, titel: 'Alle Wicklungen ohne Durchgang', wert: werte(g, ks), keys: ks, ursachen: ['Brücken im Klemmbrett fehlen', 'Falsche Klemmen gemessen', 'Mehrere Wicklungen oder der Sternpunkt unterbrochen', 'Schütz oder Motorschutz im Messweg offen'], weiter: ['Direkt am Klemmbrett messen, ohne Zuleitung.', 'Brücken kontrollieren.'] });
+      else if (off.length === 2) { const u = off[0].split('-').find(x => off[1].split('-').includes(x)); add(g, { stufe: 3, titel: `Strang ${u} unterbrochen`, wert: werte(g, ks), keys: off, vergleich: `Beide Messungen mit ${u} haben keinen Durchgang, die dritte schon`, ursachen: st === 'dreieck' ? [`Zuleitung oder Klemme ${u} unterbrochen (bei Dreieck wirkt eine einzelne offene Wicklung anders)`] : [`Wicklung ${u} unterbrochen`, `Zuleitung oder Klemme ${u} unterbrochen`], ort: { klar: true, text: `Der Fehler liegt am ehesten im Weg von ${u}. Ob Zuleitung oder Wicklung, zeigt die Messung direkt am Klemmbrett.` }, weiter: ['Direkt am Motorklemmbrett messen.', 'Brücken und Klemmen kontrollieren.'] }); }
+      else if (off.length === 1) add(g, { stufe: 0, titel: 'Wicklungswerte widersprechen sich', wert: werte(g, ks), keys: off, ursachen: ['Bei Stern oder Dreieck müssen immer mindestens zwei Messungen offen sein oder keine. Vermutlich schlechter Kontakt', 'Wicklungen sind nicht verschaltet (Brücken offen)'], weiter: ['Messung wiederholen, Klemmbrett ansehen.'], ort: { klar: false, text: 'Betrifft zuerst die Messung.' } });
+      else { const v = ks.map(g.n), mit = v.reduce((a, b) => a + b) / 3, sp = mit ? (Math.max(...v) - Math.min(...v)) / mit * 100 : 0;
+        if (sp > L.wicklung) { const max = Math.max(...v), kmax = ks[v.indexOf(max)], rest = v.filter((_, i) => ks[i] !== kmax), offD = st === 'dreieck' && max / Math.min(...rest) > 1.7 && Math.abs(rest[0] - rest[1]) / mit < 0.2;
+          // Der Strang, der in beiden abweichenden Messungen vorkommt
+          const med = median(v), kneu = ks.reduce((a, b) => Math.abs(g.n(b) - med) > Math.abs(g.n(a) - med) ? b : a);
+          add(g, { stufe: sp > 20 ? 3 : 2, titel: offD ? `Wicklung zwischen ${kmax.replace('-', ' und ')} vermutlich offen` : 'Wicklungen haben ungleiche Widerstände', wert: werte(g, ks), vergleich: `Unterschied ${fmt(sp, 2)} %, auffällig ab ${fmt(L.wicklung)} %`, keys: offD ? [kmax] : ks, limits: ['wicklung'],
+            ursachen: offD ? ['In Dreieckschaltung verdoppelt sich etwa der Messwert der offenen Wicklung gegenüber den beiden anderen'] : ['Windungsschluss (niedriger Wert)', 'Lockere Klemme oder Brücke (hoher Wert)', 'Messleitungen bei kleinen Werten nicht abgeglichen'], ort: offD ? { klar: true, text: `Am ehesten die Wicklung zwischen ${kmax.replace('-', ' und ')} oder ihre Brücke im Klemmbrett.` } : { klar: false, text: `Am stärksten weicht ${N('widerstand', kneu)} ab. Bei verschalteten Wicklungen lässt sich die einzelne Wicklung daraus nicht sicher bestimmen.` }, weiter: ['Direkt am Klemmbrett mit Vierleitermessung wiederholen.', 'Brücken entfernen und jede Wicklung einzeln messen.', 'Isolation der Wicklungen gegen PE messen.'] }); } }
+    }
+    if (da(r) && soll > 0) { const ab = (r - soll) / soll * 100;
+      if (r === Infinity || Math.abs(ab) > 20) add(g, { stufe: r === Infinity || r < soll * 0.1 ? 3 : 2, titel: r === Infinity ? 'Kein Durchgang, Bauteil oder Weg offen' : r < soll * 0.1 ? 'Fast Kurzschluss' : ab > 0 ? 'Widerstand höher als der Sollwert' : 'Widerstand niedriger als der Sollwert', wert: M(g, 'R'), vergleich: `Dein Sollwert ${fmt(soll)} Ω, auffällig ab ±20 % (Arbeitswert der App)`, keys: ['R'], ursachen: ab > 0 ? ['Lockere Klemme oder Aderbruch', 'Bauteil gealtert oder unterbrochen', 'Bauteil warm gemessen'] : ['Parallel angeschlossene Bauteile', 'Windungsschluss oder Kurzschluss im Bauteil'], weiter: ['Bauteil einseitig abklemmen und allein messen.'] }); }
+  }
+
+  // ================= Strom =================
+  function strom(g) {
+    if (S.sys === 'dc') { const p = g.n('P'), m = g.n('M'); if (da(p) && da(m) && Math.abs(Math.abs(p) - Math.abs(m)) > Math.max(Math.abs(p), Math.abs(m)) * L.iUnsym / 100 && Math.max(Math.abs(p), Math.abs(m)) > 0.1) add(g, { stufe: 2, titel: 'Plus- und Minusstrom unterscheiden sich', wert: werte(g, ['P', 'M']), keys: ['P', 'M'], limits: ['iUnsym'], ursachen: ['Strom fließt über PE, Schirm oder Gestell zurück (Erdschluss)', 'Weiterer Abgang an derselben Schiene', 'Stromzange nicht abgeglichen'], weiter: ['Beide Leiter gemeinsam in die Zange nehmen.', 'Isolation der 24-V-Seite prüfen, Elektronik vorher abklemmen.'] }); return; }
+    const v = ph.map(p => [p, g.n(p)]).filter(x => da(x[1]) && x[1] >= 0), n = g.n('N');
+    const In = kreis.in, ueber = In > 0 ? v.filter(x => x[1] > In) : [];
+    if (ueber.length) add(g, { stufe: 3, titel: `Strom über dem Nennstrom des Schutzgeräts: ${liste(ueber.map(x => pName(x[0])))}`, wert: werte(g, ueber.map(x => x[0])), vergleich: `In = ${fmt(In)} A`, keys: ueber.map(x => x[0]), ursachen: ['Überlast oder schwergängiger Antrieb', 'Zu viele Verbraucher am Stromkreis', 'Anlaufstrom gemessen (kurzzeitig normal)', 'Windungsschluss im Motor'], weiter: ['Messung im eingeschwungenen Betrieb wiederholen.', 'Verbraucher einzeln abschalten.', 'Mit Typenschild vergleichen.'] });
+    if (v.length === 3) { const mit = (v[0][1] + v[1][1] + v[2][1]) / 3, max = Math.max(...v.map(x => x[1]));
+      const tot = v.filter(x => x[1] < max * 0.05);
+      if (max > 0.2 && tot.length === 1) add(g, { stufe: 3, titel: `${tot[0][0]} führt keinen Strom`, wert: werte(g, ph), keys: [tot[0][0]], ursachen: ['Sicherung, Schützpol oder Motorschutzpol offen', 'Aderbruch oder lockere Klemme', 'Wicklung im Motor unterbrochen', 'Verbraucher ist nur zweiphasig (dann normal)'], ort: (() => { const u = finde('spannung', x => nah(x, g) && da(x.z(tot[0][0] + '-N')))[0]; if (!u) return offen('Spannung an diesem Außenleiter fehlt noch.'); return u.z(tot[0][0] + '-N') > S.U0 * 0.9 ? { klar: true, text: `Am Messpunkt „${u.wo}“ liegt an ${tot[0][0]} Spannung an. Die Unterbrechung liegt am ehesten dahinter, Richtung Verbraucher.` } : { klar: true, text: `Am Messpunkt „${u.wo}“ fehlt auch die Spannung. Die Unterbrechung liegt am ehesten davor, Richtung Einspeisung.` }; })(), weiter: ['Antrieb abschalten: Zweiphasenlauf überhitzt den Motor.', 'Spannung am Verbraucher an allen Außenleitern messen.', 'Wicklungswiderstände spannungsfrei messen.'] });
+      else if (mit > 0.2) { const aus = v.map(x => [x[0], (x[1] - mit) / mit * 100]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+        if (Math.abs(aus[1]) > L.iUnsym) { const u = finde('spannung', x => nah(x, g) && ph.every(p => da(x.z(p + '-N'))))[0]; let sym;
+          if (u) { const y = ph.map(p => u.z(p + '-N')), m = (y[0] + y[1] + y[2]) / 3; sym = Math.max(...y.map(q => Math.abs(q - m) / m * 100)) <= L.uUnsym; }
+          add(g, { stufe: 2, titel: `Ströme ungleich, am stärksten ${aus[0]}`, wert: werte(g, ph), vergleich: `Mittelwert ${fmt(mit)} A, Abweichung ${fmt(aus[1], 2)} %`, keys: [aus[0]], limits: ['iUnsym'], ursachen: ['Einphasige Verbraucher ungleich verteilt (dann normal)', 'Wicklungsfehler im Motor oder defekter Heizstab', 'Ungleiche Netzspannung', 'Übergangswiderstand in einem Außenleiter'], ort: sym === true ? { klar: true, text: 'Die Spannungen sind gleichmäßig, die Ströme nicht. Das spricht für den Verbraucher und nicht für das Netz.' } : sym === false ? { klar: true, text: 'Auch die Spannungen sind ungleich. Zuerst Einspeisung und Klemmen prüfen.' } : offen('Spannungen L1/L2/L3 gegen N mitmessen, dann lässt sich Netz und Verbraucher unterscheiden.'), weiter: ['Beim Motor: zwei Außenleiter tauschen, wandert der hohe Strom mit dem Leiter mit, liegt es am Netz (Drehrichtung beachten!).', 'Wicklungs- oder Heizstabwiderstände vergleichen.'] }); } }
+      if (da(n)) { const [a, b, c] = v.map(x => x[1]), nSoll = Math.sqrt(Math.max(0, a * a + b * b + c * c - a * b - b * c - a * c));
+        if (n > nSoll + Math.max(1, max * 0.2)) add(g, { stufe: n > max ? 3 : 2, titel: 'Neutralleiterstrom höher als erwartet', wert: M(g, 'N'), vergleich: `Aus den Außenleitern gerechnet etwa ${fmt(nSoll)} A (gleicher cos φ, sinusförmig)`, keys: ['N'], ursachen: ['Oberschwingungen durch LED, Netzteile, Umrichter', 'N eines anderen Stromkreises läuft mit', 'Stark unterschiedliche cos φ'], weiter: ['Mit Echt-Effektivwert-Zange (TRMS) messen.', 'N-Zuordnung der Stromkreise prüfen.', 'N-Klemmen auf Erwärmung prüfen.'] }); } }
+    if (S.sys === '1' && v.length && da(n) && v[0][1] > 0.1 && Math.abs(v[0][1] - n) > v[0][1] * L.iUnsym / 100) add(g, { stufe: 2, titel: 'Strom in L und N ist nicht gleich', wert: werte(g, ['L1', 'N']), keys: ['L1', 'N'], limits: ['iUnsym'], ursachen: ['Teil des Stroms fließt über PE oder einen fremden N zurück', 'N mit anderem Stromkreis vermischt', 'Messungen zu unterschiedlichen Zeitpunkten'], weiter: ['L und N gemeinsam in die Zange nehmen (Differenzstrom).', 'N-Zuordnung prüfen.'] });
+    for (const k of ['diff', 'PE']) { const i = g.z(k); if (!da(i) || !(kreis.idn > 0)) continue; const l = L.ableit * kreis.idn;
+      if (i > l) add(g, { stufe: i >= kreis.idn ? 3 : 2, titel: k === 'diff' ? 'Hoher Differenzstrom, RCD könnte ungewollt auslösen' : 'Hoher Strom im Schutzleiter', wert: M(g, k), vergleich: `${fmt(L.ableit)} × IΔn = ${fmt(l)} mA`, keys: [k], limits: ['ableit'], ursachen: ['Ableitströme von Netzfiltern, Umrichtern und langen geschirmten Kabeln', 'Isolationsfehler in einem Verbraucher', ...(k === 'PE' ? ['N-PE-Verbindung hinter dem Schrank'] : [])], weiter: ['Verbraucher einzeln abschalten und beobachten.', 'Isolation spannungsfrei messen: Ist sie gut, ist der Ableitstrom eher betriebsbedingt.'] }); }
+  }
+
+  // ================= Verlauf =================
+  function trend() {
+    for (const v of verlaeufe(kreis, messungen || [], L)) { const a = v.aenderung; if (!a) continue;
+      out.push({ stufe: a.schlechter ? 2 : 1, typ: v.typ, ts: v.punkte[v.punkte.length - 1].ts, wo: v.wo, zustand: v.zustand, titel: `${MESSARTEN[v.typ].name} ${v.name}: Wert hat sich verändert`, wert: `${messText(a.ref, v.einheit)} → ${messText(a.neu, v.einheit)}`,
+        vergleich: `Verändert seit der Messung vom ${datum(a.seit)}${a.davor ? `, am ${datum(a.davor)} war er noch unauffällig` : ''}`, keys: [v.key], limits: [v.limit], trend: true, seit: a.seit,
+        ursachen: a.schlechter ? ['Schleichende Verschlechterung (Feuchtigkeit, Korrosion, lockere Klemme, Alterung)', 'Umbau oder Änderung in diesem Zeitraum', 'Andere Messbedingungen: Temperatur, Messgerät, Verbraucher an/ab'] : ['Reparatur oder Änderung an der Anlage', 'Andere Messbedingungen'],
+        ort: offen('Der Verlauf zeigt nur, wann sich etwas geändert hat.'), weiter: ['Nachsehen, was zwischen den beiden Terminen geändert wurde.', 'Unter gleichen Bedingungen neu messen und den Verlauf weiter beobachten.'] }); }
+  }
+}
+
+const datum = ts => new Date(ts).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+// Zeitreihen je Messart, Messpunkt, Zustand und Leiter – inklusive "seit wann verändert".
+function verlaeufe(kreis, messungen, L) {
+  const r = new Map(), sys = kreis?.system || '3';
+  for (const x of [...messungen].sort((a, b) => a.ts - b.ts)) for (const [k, w] of Object.entries(x.werte || {})) {
+    if (!da(zahlVon(w))) continue;
+    const ort = (x.ort || '').trim().toLowerCase();
+    const id = [x.typ, x.pos || '', x.pos === 'zwischen' || !x.pos ? ort : '', x.zustand || '', k].join('|');
+    if (!r.has(id)) r.set(id, { id, typ: x.typ, key: k, pos: x.pos, zustand: x.zustand || '', wo: x.ort || posName(x.pos), name: feldName(x.typ, k, sys), einheit: feldEinheit(x.typ, k), punkte: [] });
+    r.get(id).punkte.push({ ts: x.ts, w, z: zahlVon(w), mid: x.id });
+  }
+  for (const v of r.values()) {
+    v.limit = v.typ === 'iso' ? 'trendIso' : v.typ === 'spannung' ? 'trendU' : 'trendR';
+    if (v.punkte.length < 2) continue;
+    const s = L[v.limit] / 100, ref = v.punkte[0];
+    const anders = p => {
+      if (p.w.op === '>' && ref.w.op === '>') return 0;
+      if (p.w.op === '>' && p.z <= ref.z) return 0;            // nur Untergrenze bekannt
+      if (ref.w.op === '>' && p.z >= ref.z) return 0;
+      if (p.z === ref.z) return 0;
+      if (p.z === Infinity) return 1; if (ref.z === Infinity) return -1;
+      const kl = v.typ === 'spannung' ? 1 : v.einheit === 'Ω' ? 0.05 : 0; // Mini-Unterschiede sind Messrauschen
+      if (Math.abs(p.z - ref.z) <= kl) return 0;
+      if (ref.z === 0) return 1;
+      const q = (p.z - ref.z) / Math.abs(ref.z);
+      return q > s ? 1 : q < -s ? -1 : 0;
+    };
+    const neu = v.punkte[v.punkte.length - 1], r1 = anders(neu); if (!r1) continue;
+    let i = v.punkte.length - 1; while (i > 0 && anders(v.punkte[i - 1]) === r1) i--;
+    v.aenderung = { ref: ref.w, neu: neu.w, seit: v.punkte[i].ts, davor: v.punkte[i - 1]?.ts, richtung: r1, schlechter: v.typ === 'iso' ? r1 < 0 : ['spannung', 'strom', 'widerstand'].includes(v.typ) || v.key === 'ia' ? true : r1 > 0 };
+  }
+  return [...r.values()];
+}
+
+return { zahlVon, messText, gruppen, sollwerte, diagnose, datum, verlaeufe };
+})();
+
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const W=limits.limitWerte(),z=calc.zahl;
+const netz={k:'netz',n:'Stromart',o:[['3','Drehstrom'],['1','Wechselstrom'],['dc','Gleichstrom']]};
+const R={
+ 'Ohmsches Gesetz (zwei Werte eingeben)':{f:[['U','U in V'],['I','I in A'],['R','R in Ω'],['P','P in W']],r:calc.ohm},
+ 'Strom aus Leistung':{f:[netz,['P','P in W'],['U','U in V',400],['cos','cos φ',0.85]],r:e=>calc.leistung({...e,gesucht:'I'})},
+ 'Leistung aus Strom':{f:[netz,['I','I in A'],['U','U in V',400],['cos','cos φ',0.85]],r:e=>calc.leistung({...e,gesucht:'P'})},
+ 'Spannungsfall (Kupfer)':{f:[netz,['U','U in V',400],['I','I in A'],['L','Länge in m (einfach)'],['A','Querschnitt in mm²'],['cos','cos φ',1],['grenze','Zulässig in %',W.duVerbraucher]],r:e=>calc.spannungsfall({...e,kappa:W.kappaCu})},
+ 'Querschnitt aus Spannungsfall (Kupfer)':{f:[netz,['U','U in V',400],['I','I in A'],['L','Länge in m (einfach)'],['cos','cos φ',1],['grenze','Zulässig in %',W.duVerbraucher]],r:e=>calc.querschnitt({...e,kappa:W.kappaCu})},
+ 'Schaltschrank-Erwärmung':{f:[['H','Höhe in mm',2000],['B','Breite in mm',800],['T','Tiefe in mm',400],['Pv','Verlustleistung in W'],['tu','Umgebung in °C',25],['ti','Innen höchstens in °C',35]],r:e=>calc.schrankklima({...e,k:W.kSchrank})}};
+const feld=x=>Array.isArray(x)?`<label>${esc(x[1])}<input name="${x[0]}" inputmode="decimal" value="${String(x[2]??'').replace('.',',')}"></label>`:`<label>${esc(x.n)}<select name="${x.k}">${x.o.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join('')}</select></label>`;
+const ul=(t,a)=>a&&a.length?`<p class="g">${t}</p><ul>${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
+$('art').innerHTML=Object.keys(R).map(k=>`<option>${esc(k)}</option>`).join('');
+const lese=f=>{const o={};for(const x of f.elements)if(x.name)o[x.name]=x.tagName==='SELECT'?x.value:x.value.trim()?z(x.value):undefined;return o};
+function r1(){$('f1').innerHTML=R[$('art').value].f.map(feld).join('');rechne()}
+function rechne(){try{const a=R[$('art').value].r(lese($('f1')));$('e1').innerHTML=`<div class="k s2">${a.ergebnisse.map(x=>`<p>${esc(x.name)}<br><span class="big">${esc(calc.fmt(x.wert))} ${esc(x.einheit)}</span></p>`).join('')}${a.bewertung?`<p><b>${esc(a.bewertung.text)}</b></p>`:''}${ul('Formel',a.formeln)}${ul('Rechenweg',a.schritte)}${a.warnung?`<p><b>${esc(a.warnung)}</b></p>`:''}${ul('Hinweise',a.hinweise)}</div>`}catch(e){if(!(e instanceof calc.RechenFehler))throw e;$('e1').innerHTML=`<p class="g">${esc(e.message)}</p>`}}
+$('fk').innerHTML=[{k:'system',n:'Stromart',o:netz.o},{k:'netz',n:'Netzform',o:[['TN','TN'],['TT','TT'],['IT','IT']]},{k:'schutz',n:'Schutzgerät',o:[['','keine Angabe'],['B','LS B'],['C','LS C'],['D','LS D']]},['in','In in A'],['idn','RCD IΔn in mA'],['laenge','Länge in m'],['a','Querschnitt in mm²']].map(feld).join('');
+function arten(){const s=$('fk').elements.system.value,t=$('typ').value;$('typ').innerHTML=messarten.artenFuer(s).map(([k,a])=>`<option value="${k}">${esc(a.name)}</option>`).join('');if([...$('typ').options].some(o=>o.value===t))$('typ').value=t;r2()}
+function r2(){const s=$('fk').elements.system.value,a=messarten.MESSARTEN[$('typ').value];$('f2').innerHTML=a.felder(s).map(f=>feld([f.k,`${f.name} (${f.einheit})`])).join('')+(a.zustand?feld({k:'_z',n:a.zustand.name,o:[['','keine Angabe'],...a.zustand.opt]}):'')+(a.zusatz||[]).map(x=>x.zahl?feld(['x_'+x.k,x.name]):feld({k:'x_'+x.k,n:x.name,o:[['','keine Angabe'],...x.opt]})).join('');pruefe()}
+function pruefe(){const e=lese($('f2')),m={id:1,typ:$('typ').value,ts:Date.now(),pos:'',zustand:e._z||'',werte:{},extra:{}};let da=0;
+ for(const[k,v]of Object.entries(e)){if(k==='_z'||v===undefined||v==='')continue;if(Number.isNaN(v)){$('e2').innerHTML='<p class="g">Bitte nur Zahlen eingeben.</p>';return}da++;if(k.startsWith('x_'))m.extra[k.slice(2)]=v;else m.werte[k]={v,op:'='}}
+ if(!da){$('e2').innerHTML='<p class="g">Messwerte eingeben, der Check läuft automatisch mit.</p>';return}
+ const b=diagnose.diagnose(lese($('fk')),[m],W);$('e2').innerHTML=b.length?b.map(x=>`<div class="k s${x.stufe}"><h3>${esc(x.titel)}</h3><p>${esc(x.wert||'')}</p><p class="g">${esc(x.vergleich||'')}</p>${ul('Mögliche Ursachen',x.ursachen)}<p class="g">Wo?</p><p>${esc(x.ort.text)}</p>${ul('Als Nächstes prüfen',x.weiter)}</div>`).join(''):'<div class="k"><h3>Keine Auffälligkeit in den eingegebenen Werten</h3><p class="g">Das ist keine Freigabe der Anlage.</p></div>'}
+$('art').onchange=r1;$('f1').oninput=rechne;$('fk').onchange=e=>e.target.name==='system'?arten():pruefe();$('fk').oninput=e=>e.target.name!=='system'&&pruefe();$('typ').onchange=r2;$('f2').oninput=pruefe;
+document.querySelectorAll('form').forEach(f=>f.onsubmit=e=>e.preventDefault());
+$('b1').onclick=()=>{$('s1').hidden=false;$('s2').hidden=true;$('b1').className='an';$('b2').className=''};$('b2').onclick=()=>{$('s1').hidden=true;$('s2').hidden=false;$('b2').className='an';$('b1').className=''};
+r1();arten();
+</script></body></html>
