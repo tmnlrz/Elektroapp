@@ -4,7 +4,7 @@ import { h, feld, icon } from './ui.js';
 import { K } from './kern.js';
 import { limitDef } from './limits.js';
 
-const NETZ = { k: 'netz', name: 'Stromart', typ: 'select', opt: [['3', 'Drehstrom'], ['1', 'Wechselstrom'], ['dc', 'Gleichstrom']] };
+const NETZ = { k: 'netz', name: 'Stromart', typ: 'select', opt: [['1', 'Wechselstrom (230 V)'], ['3', 'Drehstrom (400 V)'], ['dc', 'Gleichstrom']] };
 const MAT = { k: 'mat', name: 'Leitermaterial', typ: 'select', opt: [['cu', 'Kupfer'], ['al', 'Aluminium']] };
 const z = (k, name, einheit, wert, extra) => ({ k, name, einheit, wert, typ: 'zahl', wahl: true, ...extra });
 const kap = e => e.mat === 'al' ? K.L.kappaAl : K.L.kappaCu;
@@ -15,13 +15,13 @@ export const RECHNER = {
   ohm: { name: 'Ohmsches Gesetz', info: 'Zwei Werte eingeben, der Rest wird berechnet.', symbol: 'Ω',
     felder: () => [z('U', 'Spannung U', 'V'), z('I', 'Strom I', 'A'), z('R', 'Widerstand R', 'Ω'), z('P', 'Leistung P', 'W')], r: C.ohm },
   leistung: { name: 'Leistung, Spannung, Strom', info: 'Gleich-, Wechsel- und Drehstrom mit cos φ', symbol: 'P',
-    felder: () => [{ k: 'gesucht', name: 'Gesucht', typ: 'select', opt: [['I', 'Strom I'], ['P', 'Leistung P'], ['U', 'Spannung U']] }, NETZ, z('P', 'Leistung P', 'W', '', { zeige: e => e.gesucht !== 'P' }), z('U', 'Spannung U', 'V', 400, { netzU: true, zeige: e => e.gesucht !== 'U' }), z('I', 'Strom I', 'A', '', { zeige: e => e.gesucht !== 'I' }), z('cos', 'cos φ', '', 1, cosFeld), z('eta', 'Wirkungsgrad η (nur Motor)', '%', '', { hilfe: 'Leer lassen, wenn P die aufgenommene Leistung ist.' })],
+    felder: () => [{ k: 'gesucht', name: 'Gesucht', typ: 'select', opt: [['I', 'Strom I'], ['P', 'Leistung P'], ['U', 'Spannung U']] }, NETZ, z('P', 'Leistung P', 'W', '', { zeige: e => e.gesucht !== 'P' }), z('U', 'Spannung U', 'V', 230, { netzU: true, zeige: e => e.gesucht !== 'U' }), z('I', 'Strom I', 'A', '', { zeige: e => e.gesucht !== 'I' }), z('cos', 'cos φ', '', 1, cosFeld), z('eta', 'Wirkungsgrad η (nur Motor)', '%', '', { hilfe: 'Leer lassen, wenn P die aufgenommene Leistung ist.' })],
     r: e => C.leistung({ ...e, eta: e.eta === undefined ? 1 : e.eta / 100 }) },
   fall: { name: 'Spannungsfall', info: 'in Volt und Prozent, mit Bewertung', symbol: 'ΔU',
-    felder: () => [NETZ, z('U', 'Nennspannung', 'V', 400, { netzU: true }), z('I', 'Strom', 'A', '', { hilfe: 'In der Regel der Nennstrom der Sicherung' }), z('L', 'Leitungslänge (einfach)', 'm'), z('A', 'Querschnitt', 'mm²'), z('cos', 'cos φ', '', 1, cosFeld), MAT, z('temp', 'Leitertemperatur', '°C', 20, { neg: true }), z('grenze', 'Zulässig', '%', K.L.duVerbraucher)],
+    felder: () => [NETZ, z('U', 'Nennspannung', 'V', 230, { netzU: true }), z('I', 'Strom', 'A', '', { hilfe: 'In der Regel der Nennstrom der Sicherung' }), z('L', 'Leitungslänge (einfach)', 'm'), z('A', 'Querschnitt', 'mm²'), z('cos', 'cos φ', '', 1, cosFeld), MAT, z('temp', 'Leitertemperatur', '°C', 20, { neg: true }), z('grenze', 'Zulässig', '%', K.L.duVerbraucher)],
     r: e => C.spannungsfall({ ...e, kappa: kap(e), alpha: K.L.alpha }), limit: 'duVerbraucher' },
   quer: { name: 'Leitungsquerschnitt', info: 'aus dem zulässigen Spannungsfall', symbol: 'mm²',
-    felder: () => [NETZ, z('U', 'Nennspannung', 'V', 400, { netzU: true }), z('I', 'Strom', 'A', '', { hilfe: 'In der Regel der Nennstrom der Sicherung' }), z('L', 'Leitungslänge (einfach)', 'm'), z('grenze', 'Zulässiger Spannungsfall', '%', K.L.duVerbraucher), z('cos', 'cos φ', '', 1, cosFeld), MAT, z('temp', 'Leitertemperatur', '°C', 20, { neg: true })],
+    felder: () => [NETZ, z('U', 'Nennspannung', 'V', 230, { netzU: true }), z('I', 'Strom', 'A', '', { hilfe: 'In der Regel der Nennstrom der Sicherung' }), z('L', 'Leitungslänge (einfach)', 'm'), z('grenze', 'Zulässiger Spannungsfall', '%', K.L.duVerbraucher), z('cos', 'cos φ', '', 1, cosFeld), MAT, z('temp', 'Leitertemperatur', '°C', 20, { neg: true })],
     r: e => C.querschnitt({ ...e, kappa: kap(e), alpha: K.L.alpha }), limit: 'duVerbraucher' },
   leiter: { name: 'Leiterwiderstand', info: 'aus Länge, Querschnitt und Temperatur', symbol: 'R',
     felder: () => [z('L', 'Leitungslänge (einfach)', 'm'), z('A', 'Querschnitt', 'mm²'), MAT, z('temp', 'Leitertemperatur', '°C', 20, { neg: true })], r: e => C.leiterwiderstand({ ...e, kappa: kap(e), alpha: K.L.alpha }) },

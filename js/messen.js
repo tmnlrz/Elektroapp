@@ -42,10 +42,11 @@ function massstab(typ, kreis) {
 }
 
 // ---------- Stromkreis-Seite ----------
+export const NETZ_STANDARD = 'TN-C-S';
 export const KREISFELDER = k => [
   { k: 'name', name: 'Bezeichnung', pflicht: true, wert: k.name }, { k: 'bmk', name: 'Kennzeichen (z. B. -F3)', wert: k.bmk },
-  { k: 'system', name: 'Stromart', typ: 'select', wert: k.system || '3', opt: [['3', 'Drehstrom'], ['1', 'Wechselstrom'], ['dc', 'Gleichstrom']] },
-  { k: 'netz', name: 'Netzform', typ: 'select', wert: k.netz || 'TN', opt: [['TN', 'TN (Nullung)'], ['TT', 'TT (FI-Schutzschaltung)'], ['IT', 'IT']] },
+  { k: 'system', name: 'Stromart', typ: 'select', wert: k.system || '1', opt: [['1', 'Wechselstrom (L, N)'], ['3', 'Drehstrom (L1, L2, L3)'], ['dc', 'Gleichstrom']] },
+  { k: 'netz', name: 'Netzform', typ: 'select', wert: k.netz || NETZ_STANDARD, hilfe: 'Vorgabe ist TN-C-S (Nullung)', opt: [['TN-C-S', 'TN-C-S (Nullung)'], ['TN-S', 'TN-S'], ...(k.netz === 'TN' ? [['TN', 'TN (ohne nähere Angabe)']] : []), ['TT', 'TT (FI-Schutzschaltung)'], ['IT', 'IT']] },
   { k: 'u0', name: 'Spannung L gegen N', typ: 'zahl', einheit: 'V', wert: k.u0, hilfe: 'Leer = 230 V, bei Gleichstrom 24 V' },
   { k: 'schutz', name: 'Schutzgerät', typ: 'select', wert: k.schutz || '', opt: [['', 'keine Angabe'], ['B', 'LS-Schalter B'], ['C', 'LS-Schalter C'], ['D', 'LS-Schalter D'], ['G', 'Schmelzsicherung gG'], ['A', 'anderes (Ia eingeben)']] },
   { k: 'in', name: 'Nennstrom In', typ: 'zahl', einheit: 'A', wert: k.in }, { k: 'ia', name: 'Abschaltstrom Ia', typ: 'zahl', einheit: 'A', wert: k.ia, hilfe: 'Nur für Leistungsschalter und andere, laut Datenblatt' },
@@ -81,7 +82,7 @@ function messListe(k, mess) {
 function verlaufHtml(k, mess) {
   const S = sollwerte(k, K.L), v = verlaeufe(k, mess, K.L).filter(x => x.punkte.length > 1).sort((a, b) => !!b.aenderung - !!a.aenderung || vergl(a.typ + a.key, b.typ + b.key));
   if (!v.length) return leer('Für einen Verlauf braucht es mindestens zwei Messungen am selben Messpunkt.');
-  const grenze = x => x.typ === 'iso' ? [S.iso, 'Mindestwert'] : x.typ === 'zs' && x.key.endsWith('PE') && k.netz === 'TN' && S.Zs ? [S.Zs, 'Höchstwert'] : x.typ === 'rcd' && x.key === 't1' ? [k.rcdS ? K.L.rcdS1max : K.L.rcdT1, 'Höchstwert'] : null;
+  const grenze = x => x.typ === 'iso' ? [S.iso, 'Mindestwert'] : x.typ === 'zs' && x.key.endsWith('PE') && !['TT', 'IT'].includes(k.netz) && S.Zs ? [S.Zs, 'Höchstwert'] : x.typ === 'rcd' && x.key === 't1' ? [k.rcdS ? K.L.rcdS1max : K.L.rcdT1, 'Höchstwert'] : null;
   return h`<div class="charts">${v.map(x => h`<section class="karte"><h3>${MESSARTEN[x.typ].name} ${x.typ === 'pe' ? '' : x.name}</h3><p class="leise">${x.wo}${x.zustand ? ` · ${zustandName(x.typ, x.zustand)}` : ''}</p>
     ${x.aenderung ? h`<p class="bewertung ${x.aenderung.schlechter ? 'schlecht' : 'neutral'}">${icon('warn')} Verändert seit ${datum(x.aenderung.seit)}${x.aenderung.davor ? ` (davor noch normal am ${datum(x.aenderung.davor)})` : ''}</p>` : h`<p class="bewertung gut">${icon('ok')} Kein auffälliger Sprung</p>`}
     ${chart(x, grenze(x))}<details><summary>Werte als Tabelle</summary><table><thead><tr><th>Datum</th><th>Wert</th></tr></thead><tbody>${x.punkte.map(p => h`<tr><td>${zeit(p.ts)}</td><td>${messText(p.w, x.einheit)}</td></tr>`)}</tbody></table></details></section>`)}</div>`;

@@ -7,9 +7,9 @@ export async function beispielAnlegen() {
   const kn = d => db.speichere('knoten', { projektId: pid, elternId: '', ...d });
   const m = await kn({ art: 'maschine', name: 'Förderband', bmk: '=A1' });
   const s = await kn({ art: 'schrank', name: 'Hauptschrank', bmk: '+S1', elternId: m.id, hoehe: 2000, breite: 800, tiefe: 400, aufstellung: 'wand', tu: 28 });
-  const k1 = await kn({ art: 'kreis', name: 'Bandmotor', bmk: '-F1', elternId: s.id, system: '3', netz: 'TN', schutz: 'C', in: 16, laenge: 35, a: 2.5, material: 'cu', verbraucher: 'Motor 5,5 kW' });
-  const k2 = await kn({ art: 'kreis', name: 'Servicesteckdose', bmk: '-F2', elternId: s.id, system: '1', netz: 'TN', schutz: 'B', in: 16, laenge: 8, a: 2.5, material: 'cu', idn: 30, rcdTyp: 'A' });
-  const k3 = await kn({ art: 'kreis', name: 'Steuerspannung', bmk: '-F3', elternId: s.id, system: 'dc', netz: 'TN', u0: 24, selv: true });
+  const k1 = await kn({ art: 'kreis', name: 'Bandmotor', bmk: '-F1', elternId: s.id, system: '3', netz: 'TN-C-S', schutz: 'C', in: 16, laenge: 35, a: 2.5, material: 'cu', verbraucher: 'Motor 5,5 kW' });
+  const k2 = await kn({ art: 'kreis', name: 'Servicesteckdose', bmk: '-F2', elternId: s.id, system: '1', netz: 'TN-C-S', schutz: 'B', in: 16, laenge: 8, a: 2.5, material: 'cu', idn: 30, rcdTyp: 'A' });
+  const k3 = await kn({ art: 'kreis', name: 'Steuerspannung', bmk: '-F3', elternId: s.id, system: 'dc', netz: 'TN-C-S', u0: 24, selv: true });
   const me = (k, typ, vor, werte, d = {}) => ({ projektId: pid, kreisId: k.id, typ, ts: jetzt - vor * T, pos: 'ende', ort: '', zustand: '', geraet: '', notiz: '', extra: {}, werte: w(werte), ...d });
   const iso = (vor, l, z = 'an') => me(k1, 'iso', vor, { 'L1-PE': l, 'L2-PE': l * 1.04, 'L3-PE': l * 0.97 }, { zustand: z, extra: { testU: '500' } });
   await db.speichere('messungen', [iso(720, 210), iso(540, 190), iso(360, 175), iso(180, 38), iso(1, 0.62), iso(1, 320, 'ab'),
