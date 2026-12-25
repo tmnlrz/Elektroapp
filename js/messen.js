@@ -113,10 +113,28 @@ const entwurf = {
 };
 const wahl = (name, opt, wert, leerText) => h`<div class="wahl" role="radiogroup" data-wahl="${name}">${(leerText ? [['', leerText]] : []).concat(opt).map(([v, t]) => h`<label><input type="radio" name="${name}" value="${v}" ${String(v) === String(wert ?? '') ? 'checked' : ''}><span>${t}</span></label>`)}</div>`;
 
+// Messcheck ohne Projekt: Die Angaben zum Stromkreis liegen nur auf diesem Gerät.
+export function checkKreis(neu) {
+  const std = { system: '1', netz: NETZ_STANDARD };
+  try { if (neu) localStorage.setItem('elektro-app-check', JSON.stringify(neu)); const k = JSON.parse(localStorage.getItem('elektro-app-check')); if (k && ['1', '3', 'dc'].includes(k.system)) return { ...std, ...k, id: 'schnell' }; } catch { /* Vorgabe */ }
+  return { ...std, ...neu, id: 'schnell' };
+}
+export function checkSeite(typ) {
+  if (typ && MESSARTEN[typ]) return messungSeite('neu', 'schnell', typ);
+  const k = checkKreis(), angaben = datenListe(k).filter(([n]) => n !== 'Stromart').map(([a, b]) => `${a}: ${b}`).join(' · ');
+  return { titel: 'Messcheck', html: h`<p class="leise">Wert eingeben, sofort Auswertung. Ganz ohne Projekt.</p>
+    <a class="motorknopf" href="#/check/motor">${icon('maschine')}<span><b>Motor prüfen</b><small>Isolation U, V, W in MΩ und Wicklungen</small></span></a>
+    <h2>Einzelne Messung</h2><div id="art">${wahl('system', [['1', 'Wechselstrom'], ['3', 'Drehstrom'], ['dc', 'Gleichstrom']], k.system)}</div>
+    <div class="arten gross">${artenFuer(k.system).map(([t, a]) => h`<a href="#/check/${t}"><span class="symbol">${a.symbol}</span>${a.name.replace('Schleifenimpedanz', 'Schleifen\u00adimpedanz')}</a>`)}</div>
+    <section class="karte"><h2>Angaben zum Stromkreis</h2><p class="leise">${angaben}</p><p class="leise">Mit Schutzgerät, Nennstrom, Länge und Querschnitt wird die Auswertung genauer.</p><button class="k2" data-a="checkDaten">${icon('stift')}Angaben ändern</button></section>`,
+    nach(el) { el.querySelector('#art').onchange = e => { checkKreis({ ...checkKreis(), system: e.target.value }); neu(); }; } };
+}
+
 export async function messungSeite(id, kreisId, typVor) {
+  const schnell = kreisId === 'schnell';
   const alt = id === 'neu' ? null : await db.hole('messungen', id); if (id !== 'neu' && !alt) return null;
-  const k = await db.hole('knoten', alt?.kreisId || kreisId); if (!k) return null;
-  const andere = (await db.wo('messungen', 'kreisId', k.id)).filter(m => m.id !== alt?.id), sys = k.system || '3', arten = artenFuer(sys);
+  const k = schnell ? checkKreis() : await db.hole('knoten', alt?.kreisId || kreisId); if (!k) return null;
+  const andere = schnell ? [] : (await db.wo('messungen', 'kreisId', k.id)).filter(m => m.id !== alt?.id), sys = k.system || '3', arten = artenFuer(sys);
   const d = alt ? { typ: alt.typ, pos: alt.pos, ort: alt.ort, zustand: alt.zustand, w: alt.werte, x: alt.extra, geraet: alt.geraet, notiz: alt.notiz, ts: alt.ts }
     : entwurf.hole(k.id) || { typ: typVor, pos: andere.sort((a, b) => b.ts - a.ts)[0]?.pos || 'anfang', geraet: await db.einstellung('messgeraet') || '' };
   if (!alt && typVor) d.typ = typVor;
@@ -124,7 +142,7 @@ export async function messungSeite(id, kreisId, typVor) {
   const A = MESSARTEN[d.typ];
   const wertFeld = f => { const w = d.w?.[f.k]; return h`<div class="messfeld"><label for="w_${f.k}">${f.name}</label><div>${A.op ? h`<select name="o_${f.k}" aria-label="${f.name}: Art der Anzeige"><option value="=">=</option><option value=">" ${w?.op === '>' ? 'selected' : ''}>&gt;</option><option value="OL" ${w?.op === 'OL' ? 'selected' : ''}>OL</option></select>` : ''}<input id="w_${f.k}" name="w_${f.k}" inputmode="decimal" autocomplete="off" enterkeyhint="next" value="${w?.op === 'OL' ? '' : w?.roh ?? eingabe(w?.e ? umrechnen(w.v, f.einheit, w.e) : w?.v)}" ${w?.op === 'OL' ? 'disabled' : ''}>${EINHEIT_WAHL[f.einheit] ? einheitWahl(f.k, f.einheit, w?.e) : h`<i>${f.einheit}</i>`}</div></div>`; };
   const html = h`<form id="mess" novalidate>
-    ${alt ? '' : h`<div class="arten">${arten.map(([t, a]) => h`<button type="button" data-typ="${t}" class="${t === d.typ ? 'an' : ''}" ${t === d.typ ? h`aria-pressed="true"` : ''}><span class="symbol">${a.symbol}</span>${a.name.replace('Schleifenimpedanz', 'Schleifen\u00adimpedanz')}</button>`)}</div>`}
+    ${alt || schnell ? '' : h`<div class="arten">${arten.map(([t, a]) => h`<button type="button" data-typ="${t}" class="${t === d.typ ? 'an' : ''}" ${t === d.typ ? h`aria-pressed="true"` : ''}><span class="symbol">${a.symbol}</span>${a.name.replace('Schleifenimpedanz', 'Schleifen\u00adimpedanz')}</button>`)}</div>`}
     <div class="zwei"><div>
     <section class="karte" id="messkarte"><h2>${A.name}</h2>${A.spannungsfrei ? h`<p class="vorsicht">${icon('warn')} Nur im spannungsfreien Zustand messen: Fünf Sicherheitsregeln einhalten.</p>` : h`<p class="vorsicht">${icon('warn')} Messung an der spannungsführenden Anlage: nur mit geeignetem Messgerät und Schutzausrüstung.</p>`}
       <p class="leise">${massstab(d.typ, k)}</p>
@@ -136,10 +154,11 @@ export async function messungSeite(id, kreisId, typVor) {
     </section>
     <details class="karte" ${d.ort || d.notiz ? 'open' : ''}><summary>Genauer Ort, Messgerät, Notiz, Datum</summary><div class="felder">${feld({ k: 'ort', name: 'Genauer Ort (z. B. Klemme -X1:4)', wert: d.ort })}${feld({ k: 'geraet', name: 'Messgerät', wert: d.geraet })}${feld({ k: 'notiz', name: 'Notiz', wert: d.notiz })}${feld({ k: 'ts', name: 'Datum und Uhrzeit', typ: 'zeit', wert: d.ts })}</div></details>
     </div><div id="live" aria-live="polite"></div></div>
-    <div class="unten"><button type="button" id="kurz" hidden></button>${alt ? h`<button type="button" class="kWeg" data-a="messungLoeschen" data-id="${alt.id}" aria-label="Messung löschen">${icon('weg')}</button>` : h`<button type="submit" class="k2" value="weiter">Speichern + nächste</button>`}<button type="submit" class="k1" value="fertig">Speichern</button></div></form>`;
-  return { titel: alt ? 'Messung ändern' : 'Messwert eingeben', unter: knotenName(k), zurueck: `#/k/${k.id}`, html, zu: typVor && '#messkarte', nach(el) {
+    <div class="unten"><button type="button" id="kurz" hidden></button>${alt ? h`<button type="button" class="kWeg" data-a="messungLoeschen" data-id="${alt.id}" aria-label="Messung löschen">${icon('weg')}</button>` : schnell ? h`<button type="button" class="k2" id="leeren">Leeren</button>` : h`<button type="submit" class="k2" value="weiter">Speichern + nächste</button>`}<button type="submit" class="k1" value="fertig">${schnell ? 'Im Projekt speichern' : 'Speichern'}</button></div></form>`;
+  return { titel: schnell ? A.name : alt ? 'Messung ändern' : 'Messwert eingeben', unter: schnell ? 'Messcheck' : knotenName(k), zurueck: schnell ? '#/check' : `#/k/${k.id}`, html, zu: typVor && !schnell && '#messkarte', nach(el) {
     const form = el.querySelector('#mess'), live = el.querySelector('#live'); let zeitGewaehlt = !!(alt || d.ts), sperre = false;
     const kurz = el.querySelector('#kurz'); kurz.onclick = () => live.scrollIntoView({ behavior: 'smooth' });
+    el.querySelector('#leeren')?.addEventListener('click', () => { entwurf.setze(k.id, { typ: d.typ, geraet: form.elements.geraet.value.trim() }); neu(); });
     const lese = streng => {
       const w = {}, x = {}, roh = {}, fehler = [];
       for (const f of A.felder(sys)) { const op = form.elements['o_' + f.k]?.value || '=', t = form.elements['w_' + f.k].value.trim();
@@ -166,6 +185,7 @@ export async function messungSeite(id, kreisId, typVor) {
     form.onsubmit = async e => {
       e.preventDefault(); if (sperre) return; const weiter = e.submitter?.value === 'weiter';
       try { const { r } = lese(true); sperre = true;
+        if (schnell) { await insProjekt(r, sys); sperre = false; return; }
         await db.speichere('messungen', { ...(alt || {}), ...r, projektId: k.projektId, kreisId: k.id }); if (r.geraet) await db.einstellung('messgeraet', r.geraet);
         meldung('Messung gespeichert');
         if (weiter) { const i = arten.findIndex(a => a[0] === d.typ), n = arten[(i + 1) % arten.length][0]; entwurf.setze(k.id, { typ: n, pos: r.pos, ort: r.ort, geraet: r.geraet }); geh(`#/m/neu/${k.id}/${n}`); } else { entwurf.setze(k.id, null); geh(`#/k/${k.id}`); }
@@ -173,6 +193,13 @@ export async function messungSeite(id, kreisId, typVor) {
     };
     pruefe();
   } };
+}
+
+async function insProjekt(r, sys) {
+  const [p, kn] = await Promise.all([db.alle('projekte'), db.alle('knoten')]), l = kn.filter(k => k.art === 'kreis' && (k.system || '3') === sys && !p.find(x => x.id === k.projektId)?.fertig);
+  if (!l.length) throw new Error('Es gibt noch keinen Stromkreis mit dieser Stromart. Leg ihn zuerst unter Projekte an.');
+  const w = await dialog({ titel: 'Im Projekt speichern', felder: [{ k: 'kreis', name: 'Stromkreis', typ: 'select', opt: l.map(k => [k.id, `${p.find(x => x.id === k.projektId)?.name}: ${pfadText(kn, k)}`]) }] }); if (!w) return;
+  await db.speichere('messungen', { ...r, projektId: l.find(k => k.id === w.kreis).projektId, kreisId: w.kreis }); entwurf.setze('schnell', null); meldung('Messung gespeichert'); geh(`#/k/${w.kreis}`);
 }
 
 // ---------- Stromkreis für neue Messung wählen ----------
@@ -184,6 +211,7 @@ export async function messWahl() {
 }
 
 export const aktionen = {
+  async checkDaten() { const k = checkKreis(), w = await dialog({ titel: 'Angaben zum Stromkreis', felder: KREISFELDER(k).filter(f => !['name', 'bmk', 'verbraucher'].includes(f.k)) }); if (!w) return; checkKreis(w); neu(); },
   async kreisDaten({ id }) { const k = await db.hole('knoten', id), w = await dialog({ titel: 'Stromkreis', felder: KREISFELDER(k) }); if (!w) return; await db.speichere('knoten', { ...k, ...w }); neu(); },
   async messungLoeschen({ id }) { const m = await db.hole('messungen', id); if (!await frage('Messung löschen?', 'Die Messung wird endgültig gelöscht und fehlt dann auch im Verlauf.', 'Löschen', true)) return; await db.loesche('messungen', id); meldung('Messung gelöscht'); geh(`#/k/${m.kreisId}/messungen`); },
   async schnellKreis() {

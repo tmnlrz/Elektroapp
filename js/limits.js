@@ -16,6 +16,9 @@ export const LIMITS = [
   { gruppe: 'Isolation', id: 'isoMinSelv', name: 'Mindestwert SELV/PELV (Prüfspannung 250 V)', wert: 0.5, einheit: 'MΩ', ...REI(37, 'Tab. 6.1') },
   { gruppe: 'Isolation', id: 'isoMin1000', name: 'Mindestwert über 500 V (Prüfspannung 1000 V)', wert: 1, einheit: 'MΩ', ...REI(37, 'Tab. 6.1') },
 
+  { gruppe: 'Motor', id: 'motorIso', name: 'Isolation Motor, Mindestwert (Prüfspannung 500 V)', wert: 1, einheit: 'MΩ', status: 'andere', quelle: 'Chauvin Arnoux Austria zu EN 60204-1 (Maschinen), nur Auszug gelesen', url: 'https://www.chauvin-arnoux.at/sites/default/files/documents/linkedin_isolationsmessung_.pdf', hinweis: 'Gilt für die elektrische Ausrüstung von Maschinen. Angaben des Motorherstellers gehen vor.' },
+  { gruppe: 'Motor', id: 'motorNeu', name: 'Isolation Motor, neu oder instand gesetzt', wert: 10, einheit: 'MΩ', status: 'andere', quelle: 'Siemens-Betriebsanleitung 1LP3, S. B14, nur Auszug gelesen', url: 'https://www.manualslib.com/manual/1716343/Siemens-1lp3.html?page=14', hinweis: 'Bei 20 bis 30 °C. Andere Hersteller nennen andere Werte.' },
+
   { gruppe: 'Spannungsfall', id: 'duGesamt', name: 'Übergabestelle bis letztes Verbrauchsgerät', wert: 4, einheit: '%', ...E10 },
   { gruppe: 'Spannungsfall', id: 'duVerbraucher', name: 'Nach der Messeinrichtung', wert: 3, einheit: '%', ...E10, hinweis: 'Aufteilung 1 % + 3 %, in Ausnahmefällen mit dem Netzbetreiber anders vereinbar.' },
 

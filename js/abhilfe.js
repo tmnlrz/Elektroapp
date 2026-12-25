@@ -10,6 +10,10 @@ const NORMAL = 'Dann ist nichts zu reparieren. Halte den Grund in der Notiz fest
 const REGELN = [
   [/^Hinweis:/, ''],
   [/^In Dreieckschaltung/, 'Brücken im Klemmbrett entfernen und jede Wicklung einzeln messen. Ist eine offen, Klemme oder Brücke instand setzen oder den Motor tauschen bzw. neu wickeln lassen.'],
+  [/Motorkabel/, 'Motorkabel am Klemmbrett abklemmen, Motor und Kabel getrennt messen und das schlechte Teil ersetzen.'],
+  [/noch eingelegt/, 'Lage der Brücken merken, Brücken entfernen und neu messen. Danach laut Typenschild wieder einlegen.'],
+  [/^Anschluss am Klemmbrett/, KLEMME],
+  [/Phasenschluss/, 'Bestätigt sich der Wert ohne Kabel und Brücken, Motor tauschen oder neu wickeln lassen.'],
   [/nicht verschaltet/, 'Brücken laut Typenschild und Schaltbild (Stern oder Dreieck) richtig setzen und festziehen, dann neu messen.'],
   [/^(Leitung länger|PE-Querschnitt kleiner)/, 'Länge und Querschnitt nachmessen und im Stromkreis richtigstellen. Bleibt der Wert danach zu hoch, Klemmen prüfen oder die Leitung mit passendem Querschnitt ersetzen.'],
   [/^Messleitungen oder Adern/, 'Zuerst die Messleitungen richtig anstecken und neu messen. Bleibt es dabei, Adern spannungsfrei nach Schaltplan richtig auflegen.'],

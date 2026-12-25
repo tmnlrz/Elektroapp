@@ -9,6 +9,7 @@ import { datum } from './diagnose.js';
 import * as R from './rechner.js';
 import * as M from './messen.js';
 import * as P from './projekt.js';
+import { motorSeite } from './motor.js';
 import { beispielAnlegen } from './beispiel.js';
 
 const $ = id => document.getElementById(id);
@@ -82,8 +83,8 @@ const eigene = {
 const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...eigene };
 
 // ---------- Navigation ----------
-const NAV = [['', 'Start', 'start'], ['projekte', 'Projekte', 'projekte'], ['rechner', 'Rechner', 'rechner'], ['suche', 'Suche', 'suche'], ['mehr', 'Mehr', 'mehr']];
-const WEGE = { '': start, messen: M.messWahl, projekte: P.projektListe, suche, p: P.projektSeite, a: P.knotenSeite, s: P.knotenSeite, k: M.kreisSeite, m: M.messungSeite, mehr, rechner: id => id ? R.seite(id) : R.liste() };
+const NAV = [['', 'Start', 'start'], ['projekte', 'Projekte', 'projekte'], ['check', 'Messcheck', 'messen'], ['rechner', 'Rechner', 'rechner'], ['suche', 'Suche', 'suche'], ['mehr', 'Mehr', 'mehr']];
+const WEGE = { '': start, check: t => t === 'motor' ? motorSeite() : M.checkSeite(t), messen: M.messWahl, projekte: P.projektListe, suche, p: P.projektSeite, a: P.knotenSeite, s: P.knotenSeite, k: M.kreisSeite, m: M.messungSeite, mehr, rechner: id => id ? R.seite(id) : R.liste() };
 const BEREICH = { messen: '', p: 'projekte', a: 'projekte', s: 'projekte', k: 'projekte', m: 'projekte' };
 let lauf = 0, letzter = null;
 async function zeige() {
