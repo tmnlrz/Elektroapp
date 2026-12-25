@@ -178,15 +178,15 @@ export async function messungSeite(id, kreisId, typVor) {
 export async function messWahl() {
   const [p, kn, me] = await Promise.all([db.alle('projekte'), db.alle('knoten'), db.alle('messungen')]);
   const letzte = new Map(); for (const m of me) letzte.set(m.kreisId, Math.max(letzte.get(m.kreisId) || 0, m.ts));
-  const kreise = kn.filter(k => k.art === 'kreis').sort((a, b) => (letzte.get(b.id) || 0) - (letzte.get(a.id) || 0) || vergl(knotenName(a), knotenName(b)));
-  return { titel: 'Welcher Stromkreis?', zurueck: '#/', html: h`<button class="k1 voll" data-a="schnellKreis">${icon('plus')}Neuen Stromkreis anlegen</button>${kreise.length ? h`<ul class="zeilen">${kreise.map(k => h`<li><a href="#/m/neu/${k.id}"><b>${knotenName(k)}</b><small>${p.find(x => x.id === k.projektId)?.name} › ${pfadText(kn, kn.find(x => x.id === k.elternId))}</small></a></li>`)}</ul>` : leer('Noch kein Stromkreis vorhanden.')}` };
+  const zu = new Set(p.filter(x => x.fertig).map(x => x.id)), kreise = kn.filter(k => k.art === 'kreis' && !zu.has(k.projektId)).sort((a, b) => (letzte.get(b.id) || 0) - (letzte.get(a.id) || 0) || vergl(knotenName(a), knotenName(b)));
+  return { titel: 'Welcher Stromkreis?', zurueck: '#/', html: h`<button class="k1 voll" data-a="schnellKreis">${icon('plus')}Neuen Stromkreis anlegen</button>${kreise.length ? h`<ul class="zeilen">${kreise.map(k => h`<li><a href="#/m/neu/${k.id}"><b>${knotenName(k)}</b><small>${p.find(x => x.id === k.projektId)?.name} › ${pfadText(kn, kn.find(x => x.id === k.elternId))}</small></a></li>`)}</ul>` : leer(zu.size ? 'Kein Stromkreis in Arbeit.' : 'Noch kein Stromkreis vorhanden.')}${zu.size ? h`<p class="leise">Stromkreise aus fertigen Projekten findest du unter <a href="#/projekte">Projekte</a>.</p>` : ''}` };
 }
 
 export const aktionen = {
   async kreisDaten({ id }) { const k = await db.hole('knoten', id), w = await dialog({ titel: 'Stromkreis', felder: KREISFELDER(k) }); if (!w) return; await db.speichere('knoten', { ...k, ...w }); neu(); },
   async messungLoeschen({ id }) { const m = await db.hole('messungen', id); if (!await frage('Messung löschen?', 'Die Messung wird endgültig gelöscht und fehlt dann auch im Verlauf.', 'Löschen', true)) return; await db.loesche('messungen', id); meldung('Messung gelöscht'); geh(`#/k/${m.kreisId}/messungen`); },
   async schnellKreis() {
-    const [p, kn] = await Promise.all([db.alle('projekte'), db.alle('knoten')]), sch = kn.filter(k => k.art === 'schrank').sort((a, b) => b.geaendert - a.geaendert);
+    const [p, kn] = await Promise.all([db.alle('projekte'), db.alle('knoten')]), sch = kn.filter(k => k.art === 'schrank' && !p.find(x => x.id === k.projektId)?.fertig).sort((a, b) => b.geaendert - a.geaendert);
     const w = await dialog({ titel: 'Neuer Stromkreis', ok: 'Anlegen', felder: [{ k: 'schrank', name: 'In welchem Schaltschrank?', typ: 'select', opt: [...sch.map(s => [s.id, `${p.find(x => x.id === s.projektId)?.name}: ${knotenName(s)}`]), ['', 'Neues Projekt mit neuem Schrank']] }, { k: 'projekt', name: 'Projektname (nur bei neuem Projekt)' }, ...KREISFELDER({}).slice(0, 15)] });
     if (!w) return; let { schrank, projekt, ...daten } = w, s = sch.find(x => x.id === schrank);
     if (!s) { const pr = await db.speichere('projekte', { name: projekt || 'Neues Projekt' }); s = await db.speichere('knoten', { projektId: pr.id, elternId: '', art: 'schrank', name: 'Schaltschrank 1' }); }

@@ -43,10 +43,10 @@ const lade = pid => Promise.all(['knoten', 'eintraege', 'messungen', 'notizen', 
 const zaehle = (e, art) => e.filter(x => x.art === art).length;
 
 export async function projektListe() {
-  const [p, kn] = await Promise.all([db.alle('projekte'), db.alle('knoten')]); p.sort((a, b) => b.geaendert - a.geaendert);
-  return { titel: 'Projekte', html: h`<button class="k1 voll" data-a="projekt">${icon('plus')}Neues Projekt</button>${p.length ? h`<div class="kacheln breit">${p.map(x => projektKachel(x, kn))}</div>` : leer('Noch kein Projekt.', h`<button class="k2" data-a="beispiel">Beispielprojekt ansehen</button>`)}` };
+  const [p, kn] = await Promise.all([db.alle('projekte'), db.alle('knoten')]); p.sort((a, b) => b.geaendert - a.geaendert); const offen = p.filter(x => !x.fertig), fertig = p.filter(x => x.fertig).sort((a, b) => b.fertig - a.fertig);
+  return { titel: 'Projekte', html: h`<button class="k1 voll" data-a="projekt">${icon('plus')}Neues Projekt</button>${p.length ? h`<h2>In Arbeit</h2>${offen.length ? h`<div class="kacheln breit">${offen.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Gerade ist nichts in Arbeit.</p>`}<h2>Fertig</h2>${fertig.length ? h`<div class="kacheln breit">${fertig.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Hier landen Projekte, die du als fertig ablegst.</p>`}` : leer('Noch kein Projekt.', h`<button class="k2" data-a="beispiel">Beispielprojekt ansehen</button>`)}` };
 }
-export const projektKachel = (p, kn) => { const n = a => kn.filter(k => k.projektId === p.id && k.art === a).length, s = n('schrank'), k = n('kreis'); return h`<a class="kachel projekt" href="#/p/${p.id}"><b>${p.name}</b><small>${[p.kunde, p.ort].filter(Boolean).join(', ')}</small><small>${s} ${s === 1 ? 'Schrank' : 'Schränke'} · ${k} ${k === 1 ? 'Stromkreis' : 'Stromkreise'} · ${datum(p.geaendert)}</small></a>`; };
+export const projektKachel = (p, kn) => { const n = a => kn.filter(k => k.projektId === p.id && k.art === a).length, s = n('schrank'), k = n('kreis'); return h`<a class="kachel projekt" href="#/p/${p.id}"><b>${p.name}</b>${p.fertig ? h`<span class="marke ok">${icon('ok')}fertig seit ${datum(p.fertig)}</span>` : ''}<small>${[p.kunde, p.ort].filter(Boolean).join(', ')}</small><small>${s} ${s === 1 ? 'Schrank' : 'Schränke'} · ${k} ${k === 1 ? 'Stromkreis' : 'Stromkreise'} · ${datum(p.geaendert)}</small></a>`; };
 
 export async function projektSeite(id, tab = 'aufbau') {
   const p = await db.hole('projekte', id); if (!p) return null;
@@ -55,8 +55,8 @@ export async function projektSeite(id, tab = 'aufbau') {
   else if (tab === 'notizen') inhalt = notizenHtml(no, kn, id);
   else if (tab === 'dateien') { inhalt = dateienHtml(da, id); nach = el => dateiHandler(el, id, da); }
   else inhalt = h`<div class="knopfreihe links"><button class="k1" data-a="knoten" data-art="schrank" data-pid="${id}">${icon('plus')}Schaltschrank</button><button class="k2" data-a="knoten" data-art="maschine" data-pid="${id}">${icon('plus')}Maschine</button></div>${kn.length ? h`<ul class="baum">${baum(kn, me)}</ul>` : leer('Leg zuerst einen Schaltschrank an. Eine Maschine darüber ist freiwillig.')}
-    <div class="knopfreihe links"><button class="k3" data-a="projekt" data-id="${id}">${icon('stift')}Projekt ändern</button><button class="kWeg" data-a="projektLoeschen" data-id="${id}">${icon('weg')}Projekt löschen</button></div>`;
-  return { titel: p.name, unter: [p.kunde, p.ort].filter(Boolean).join(', '), zurueck: '#/projekte', nach, html: h`${p.notiz ? h`<p class="leise">${p.notiz}</p>` : ''}${reiter(`#/p/${id}`, [['aufbau', 'Aufbau'], ...Object.entries(LISTEN).map(([a, x]) => [a, x.name, zaehle(ei, a)]), ['notizen', 'Notizen', no.length], ['dateien', 'Dokumente', da.length]], tab)}${inhalt}` };
+    <div class="knopfreihe links"><button class="k2" data-a="ablegen" data-id="${id}">${icon(p.fertig ? 'stift' : 'ok')}${p.fertig ? 'Wieder in Arbeit' : 'Als fertig ablegen'}</button><button class="k3" data-a="projekt" data-id="${id}">${icon('stift')}Projekt ändern</button><button class="kWeg" data-a="projektLoeschen" data-id="${id}">${icon('weg')}Projekt löschen</button></div>`;
+  return { titel: p.name, unter: [p.kunde, p.ort].filter(Boolean).join(', '), zurueck: '#/projekte', nach, html: h`${p.fertig ? h`<p class="hinweis">${icon('ok')} Fertig abgelegt am ${datum(p.fertig)}. Alles bleibt gespeichert und änderbar.</p>` : ''}${p.notiz ? h`<p class="leise">${p.notiz}</p>` : ''}${reiter(`#/p/${id}`, [['aufbau', 'Aufbau'], ...Object.entries(LISTEN).map(([a, x]) => [a, x.name, zaehle(ei, a)]), ['notizen', 'Notizen', no.length], ['dateien', 'Dokumente', da.length]], tab)}${inhalt}` };
 }
 
 // Maschine und Schaltschrank
@@ -110,6 +110,15 @@ const reihe = (n, von) => Array.from({ length: n }, (_, i) => von + i);
 
 export const aktionen = {
   async projekt({ id }) { const p = id ? await db.hole('projekte', id) : {}; const w = await dialog({ titel: id ? 'Projekt ändern' : 'Neues Projekt', felder: [f('name', 'Projektname', { pflicht: true, wert: p.name }), f('kunde', 'Kunde', { wert: p.kunde }), f('ort', 'Ort', { wert: p.ort }), f('notiz', 'Beschreibung', { typ: 'text+', wert: p.notiz, breit: true })] }); if (!w) return; const n = await db.speichere('projekte', { ...p, ...w }); id ? neu() : geh(`#/p/${n.id}`); },
+  async ablegen({ id }) {
+    const p = await db.hole('projekte', id);
+    if (!p.fertig) {
+      const [kn, ei, me] = await lade(id), auf = kn.filter(k => k.art === 'kreis' && ampel(k, me.filter(m => m.kreisId === k.id)).stufe >= 2), rest = ei.filter(e => e.art === 'check' && !e.ok).length;
+      const t = [auf.length && `Auffällige Messwerte bei: ${auf.map(knotenName).join(', ')}.`, rest && `Offene Punkte in der Checkliste: ${rest}.`].filter(Boolean).join(' ');
+      if (t && !await frage('Trotzdem als fertig ablegen?', `${t} Abgelegte Projekte erscheinen nicht mehr auf der Startseite.`, 'Trotzdem ablegen')) return;
+    }
+    await db.speichere('projekte', { ...p, fertig: p.fertig ? 0 : Date.now() }); meldung(p.fertig ? 'Projekt ist wieder in Arbeit' : 'Als fertig abgelegt'); p.fertig ? neu() : geh('#/projekte');
+  },
   async projektLoeschen({ id }) { const p = await db.hole('projekte', id), [kn, , me, , da] = await lade(id); if (!await frage(`„${p.name}“ löschen?`, `Damit gehen auch ${kn.length} Anlagenteile, ${me.length} Messungen und ${da.length} Dokumente endgültig verloren.`, 'Endgültig löschen', true)) return; await db.loescheProjekt(id); meldung('Projekt gelöscht'); geh('#/projekte'); },
   async knoten({ id, art, pid, eltern }) {
     const k = id ? await db.hole('knoten', id) : { art, projektId: pid, elternId: eltern || '' }, felder = k.art === 'schrank' ? SCHRANKFELDER(k) : k.art === 'kreis' ? KREISFELDER(k) : [f('name', 'Bezeichnung', { pflicht: true, wert: k.name }), f('bmk', 'Kennzeichen (z. B. =A1)', { wert: k.bmk }), f('ort', 'Standort', { wert: k.ort })];

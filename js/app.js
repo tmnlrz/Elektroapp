@@ -16,16 +16,16 @@ let installation = null, urlSuche = '';
 
 // ---------- Start ----------
 async function start() {
-  const [p, kn, me, sich] = await Promise.all([db.alle('projekte'), db.alle('knoten'), db.alle('messungen'), db.einstellung('letzteSicherung')]);
+  const [alleP, kn, me, sich] = await Promise.all([db.alle('projekte'), db.alle('knoten'), db.alle('messungen'), db.einstellung('letzteSicherung')]), p = alleP.filter(x => !x.fertig);
   p.sort((a, b) => b.geaendert - a.geaendert);
   const jeKreis = new Map(); for (const m of me) jeKreis.set(m.kreisId, [...(jeKreis.get(m.kreisId) || []), m]);
-  const auf = kn.filter(k => k.art === 'kreis' && jeKreis.has(k.id)).map(k => ({ k, a: M.ampel(k, jeKreis.get(k.id)) })).filter(x => x.a.stufe >= 2).sort((a, b) => b.a.stufe - a.a.stufe || b.a.erster.ts - a.a.erster.ts).slice(0, 6);
+  const auf = kn.filter(k => k.art === 'kreis' && jeKreis.has(k.id) && p.some(x => x.id === k.projektId)).map(k => ({ k, a: M.ampel(k, jeKreis.get(k.id)) })).filter(x => x.a.stufe >= 2).sort((a, b) => b.a.stufe - a.a.stufe || b.a.erster.ts - a.a.erster.ts).slice(0, 6);
   const alt = me.length && (!sich || Date.now() - sich > 14 * 86400000);
   return { titel: 'Start', html: h`
     <div class="schnell"><a class="gross1" href="#/messen">${icon('messen')}<span><b>Messwert eingeben</b><small>mit sofortiger Auswertung</small></span></a>
       <a href="#/rechner">${icon('rechner')}<b>Rechner</b></a><button data-a="projekt">${icon('schrank')}<b>Neues Projekt</b></button><a href="#/rechner/ohm">${icon('kreis')}<b>Ohmsches Gesetz</b></a><a href="#/rechner/fall">${icon('kreis')}<b>Spannungsfall</b></a></div>
     ${auf.length ? h`<h2>Das solltest du dir ansehen</h2><ul class="zeilen">${auf.map(({ k, a }) => h`<li><a href="#/k/${k.id}"><span class="kopfzeile">${M.marke(a)}<small>${datum(a.erster.ts)}</small></span><b>${a.erster.titel}</b><small>${p.find(x => x.id === k.projektId)?.name} › ${pfadText(kn, k)}</small></a></li>`)}</ul>` : ''}
-    <h2>Letzte Projekte</h2>${p.length ? h`<div class="kacheln breit">${p.slice(0, 6).map(x => P.projektKachel(x, kn))}</div>` : leer('Noch kein Projekt. Leg eins an oder schau dir das Beispiel an.', h`<button class="k2" data-a="beispiel">Beispielprojekt laden</button>`)}
+    <h2>Letzte Projekte</h2>${p.length ? h`<div class="kacheln breit">${p.slice(0, 6).map(x => P.projektKachel(x, kn))}</div>` : alleP.length ? h`<p class="leise">Gerade ist nichts in Arbeit. <a href="#/projekte">Fertige Projekte ansehen</a></p>` : leer('Noch kein Projekt. Leg eins an oder schau dir das Beispiel an.', h`<button class="k2" data-a="beispiel">Beispielprojekt laden</button>`)}
     ${alt ? h`<p class="hinweis">${sich ? `Letzte Sicherung: ${datum(sich)}.` : 'Du hast noch keine Sicherung.'} Die Daten liegen nur auf diesem Gerät. <a href="#/mehr/daten">Jetzt sichern</a></p>` : ''}` };
 }
 
@@ -33,7 +33,7 @@ async function start() {
 async function suche() {
   const [p, kn, ei, me, no, da] = await Promise.all(['projekte', 'knoten', 'eintraege', 'messungen', 'notizen', 'dateien'].map(db.alle)), pn = id => p.find(x => x.id === id)?.name || '';
   const kl = (id, t) => { const k = kn.find(x => x.id === id); return k ? `#/${{ kreis: 'k', schrank: 's', maschine: 'a' }[k.art]}/${id}${t && k.art === 'schrank' ? '/' + t : ''}` : null; };
-  const alle = [...p.map(x => ['Projekt', x.name, [x.kunde, x.ort, x.notiz], `#/p/${x.id}`]), ...kn.map(x => [{ kreis: 'Stromkreis', schrank: 'Schaltschrank', maschine: 'Maschine' }[x.art], knotenName(x), [pn(x.projektId), x.ort, x.verbraucher], kl(x.id)]),
+  const alle = [...p.map(x => ['Projekt', x.name, [x.fertig ? 'fertig' : '', x.kunde, x.ort, x.notiz], `#/p/${x.id}`]), ...kn.map(x => [{ kreis: 'Stromkreis', schrank: 'Schaltschrank', maschine: 'Maschine' }[x.art], knotenName(x), [pn(x.projektId), x.ort, x.verbraucher], kl(x.id)]),
     ...ei.map(x => [P.LISTEN[x.art]?.einzahl, P.LISTEN[x.art]?.titel(x), [pn(x.projektId), x.potenzial, x.innen, x.aussen, x.von, x.nach, x.typ, x.hersteller, x.artikel, ...(x.adern || []).flatMap(a => [a.von, a.nach])], kl(x.knotenId, x.art) || `#/p/${x.projektId}/${x.art}`]),
     ...me.map(x => ['Messung', `${MESSARTEN[x.typ].name} ${knotenName(kn.find(k => k.id === x.kreisId))}`, [pn(x.projektId), datum(x.ts), x.ort, x.notiz, x.geraet], `#/m/${x.id}`]), ...no.map(x => ['Notiz', x.titel || 'Notiz', [pn(x.projektId), x.text], `#/p/${x.projektId}/notizen`]), ...da.map(x => ['Dokument', x.name, [pn(x.projektId)], `#/p/${x.projektId}/dateien`]),
     ...Object.entries(R.RECHNER).map(([id, r]) => ['Rechner', r.name, [r.info], `#/rechner/${id}`])].map(([art, titel, neben, ziel]) => ({ art, titel: titel || '', neben: neben.filter(Boolean).join(' · '), ziel, t: [art, titel, ...neben].join(' ').toLowerCase() }));

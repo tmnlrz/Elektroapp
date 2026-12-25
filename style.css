@@ -37,7 +37,7 @@ button, .k1, .k2, .k3, .kWeg, .kGefahr { font-family: inherit; font-size: 17px; 
 .hinweis { background: var(--flaeche2); border-radius: 12px; padding: 12px 14px; font-size: 16px; } .vorsicht { color: var(--gelb); font-size: 15px; }
 .leer { text-align: center; padding: 28px 16px; color: var(--leise); } .leer p { margin-bottom: 16px; }
 .kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; } .kacheln.breit { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.kachel { display: flex; flex-direction: column; gap: 4px; min-height: 120px; padding: 14px; border-radius: var(--radius); background: var(--flaeche); color: var(--text); text-decoration: none; } .kachel.projekt { min-height: 96px; } .kachel b { line-height: 1.25; }
+.kachel { display: flex; flex-direction: column; gap: 4px; min-height: 120px; padding: 14px; border-radius: var(--radius); background: var(--flaeche); color: var(--text); text-decoration: none; } .kachel.projekt { min-height: 96px; } .kachel b { line-height: 1.25; } .kachel .marke { align-self: flex-start; }
 .symbol { font-size: 21px; font-weight: 700; color: var(--akzent); }
 .schnell { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .schnell > * { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 12px 14px; border: 0; border-radius: var(--radius); background: var(--flaeche); color: var(--text); text-align: left; text-decoration: none; line-height: 1.25; cursor: pointer; font-size: 16px; } .schnell .ic { color: var(--akzent); }
