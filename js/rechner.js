@@ -35,7 +35,7 @@ export const RECHNER = {
     r: C.einheiten }
 };
 
-export const liste = () => ({ titel: 'Rechner', html: h`<div class="kacheln">${Object.entries(RECHNER).map(([id, r]) => h`<a class="kachel" href="#/rechner/${id}"><span class="symbol">${r.symbol}</span><b>${r.name}</b><small>${r.info}</small></a>`)}</div>` });
+export const liste = () => ({ titel: 'Rechner', html: h`<div class="kacheln">${Object.entries(RECHNER).map(([id, r]) => h`<a class="kachel" href="#/rechner/${id}"><span class="symbol">${r.symbol}</span><b>${r.name.replace('querschnitt', '\u00adquerschnitt').replace('erwärmung', '\u00aderwärmung')}</b><small>${r.info}</small></a>`)}</div><h2>Prüfen</h2><a class="kachel quer" href="#/protokolle">${icon('ok')}<span><b>Prüfprotokoll Schaltschrank</b><small>ausfüllen, unterschreiben, als PDF speichern</small></span></a>` });
 
 export function ergebnisHtml(a) {
   const [erst, ...rest] = a.ergebnisse;

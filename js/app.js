@@ -10,6 +10,7 @@ import * as R from './rechner.js';
 import * as M from './messen.js';
 import * as P from './projekt.js';
 import { motorSeite } from './motor.js';
+import * as PP from './protokoll.js';
 import { beispielAnlegen } from './beispiel.js';
 
 const $ = id => document.getElementById(id);
@@ -35,10 +36,10 @@ async function suche() {
   const [p, kn, ei, me, no, da] = await Promise.all(['projekte', 'knoten', 'eintraege', 'messungen', 'notizen', 'dateien'].map(db.alle)), pn = id => p.find(x => x.id === id)?.name || '';
   const kl = (id, t) => { const k = kn.find(x => x.id === id); return k ? `#/${{ kreis: 'k', schrank: 's', maschine: 'a' }[k.art]}/${id}${t && k.art === 'schrank' ? '/' + t : ''}` : null; };
   const alle = [...p.map(x => ['Projekt', x.name, [x.fertig ? 'fertig' : '', x.kunde, x.ort, x.notiz], `#/p/${x.id}`]), ...kn.map(x => [{ kreis: 'Stromkreis', schrank: 'Schaltschrank', maschine: 'Maschine' }[x.art], knotenName(x), [pn(x.projektId), x.ort, x.verbraucher], kl(x.id)]),
-    ...ei.map(x => [P.LISTEN[x.art]?.einzahl, P.LISTEN[x.art]?.titel(x), [pn(x.projektId), x.potenzial, x.innen, x.aussen, x.von, x.nach, x.typ, x.hersteller, x.artikel, ...(x.adern || []).flatMap(a => [a.von, a.nach])], kl(x.knotenId, x.art) || `#/p/${x.projektId}/${x.art}`]),
+    ...ei.filter(x => x.art === 'protokoll').map(x => ['Prüfprotokoll', PP.protokollName(x), [pn(x.projektId), ...Object.values(x.kopf || {}), x.notiz], `#/pp/${x.id}`]), ...ei.filter(x => x.art !== 'protokoll').map(x => [P.LISTEN[x.art]?.einzahl, P.LISTEN[x.art]?.titel(x), [pn(x.projektId), x.potenzial, x.innen, x.aussen, x.von, x.nach, x.typ, x.hersteller, x.artikel, ...(x.adern || []).flatMap(a => [a.von, a.nach])], kl(x.knotenId, x.art) || `#/p/${x.projektId}/${x.art}`]),
     ...me.map(x => ['Messung', `${MESSARTEN[x.typ].name} ${knotenName(kn.find(k => k.id === x.kreisId))}`, [pn(x.projektId), datum(x.ts), x.ort, x.notiz, x.geraet], `#/m/${x.id}`]), ...no.map(x => ['Notiz', x.titel || 'Notiz', [pn(x.projektId), x.text], `#/p/${x.projektId}/notizen`]), ...da.map(x => ['Dokument', x.name, [pn(x.projektId)], `#/p/${x.projektId}/dateien`]),
     ...Object.entries(R.RECHNER).map(([id, r]) => ['Rechner', r.name, [r.info], `#/rechner/${id}`])].map(([art, titel, neben, ziel]) => ({ art, titel: titel || '', neben: neben.filter(Boolean).join(' · '), ziel, t: [art, titel, ...neben].join(' ').toLowerCase() }));
-  return { titel: 'Suche', html: h`<input id="q" class="suchfeld" type="search" placeholder="Projekt, Klemme, Kabel, Bauteil …" aria-label="Suchen" value="${urlSuche}" autocomplete="off"><div id="treffer" aria-live="polite"></div>`, nach(el) {
+  return { titel: 'Suche', zurueck: '#/projekte', html: h`<input id="q" class="suchfeld" type="search" placeholder="Projekt, Klemme, Kabel, Bauteil …" aria-label="Suchen" value="${urlSuche}" autocomplete="off"><div id="treffer" aria-live="polite"></div>`, nach(el) {
     const q = el.querySelector('#q'), aus = el.querySelector('#treffer');
     const los = () => { urlSuche = q.value; const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); if (!w.length) { aus.innerHTML = h`<p class="leise">Durchsucht alles, was in der App gespeichert ist.</p>`.s; return; }
       const t = alle.filter(x => w.every(y => x.t.includes(y))); aus.innerHTML = (t.length ? h`<p class="leise">${t.length} Treffer${t.length > 100 ? ', die ersten 100' : ''}</p><ul class="zeilen">${t.slice(0, 100).map(x => h`<li><a href="${x.ziel}"><small>${x.art}</small><b>${x.titel}</b><small class="kurz">${x.neben}</small></a></li>`)}</ul>` : leer('Nichts gefunden.')).s; };
@@ -80,12 +81,12 @@ const eigene = {
   async grenzwert({ id }) { const l = LIMITS.find(x => x.id === id), w = await dialog({ titel: l.name, inhalt: h`<p class="leise">Vorgabe: ${fmt(l.wert)} ${l.einheit}. ${l.quelle}</p>`, felder: [{ k: 'w', name: 'Wert (leer = Vorgabe)', typ: 'zahl', einheit: l.einheit, wert: eingabe(Number(K.L[id].toPrecision(6))) }], pruefe: x => { if (x.w === 0) throw new Error('Der Wert muss größer als 0 sein.'); } }); if (!w) return; const e = { ...K.eigene }; if (w.w === undefined || Math.abs(w.w - l.wert) < l.wert * 1e-4) delete e[id]; else e[id] = w.w; await db.einstellung('grenzwerte', e); await ladeGrenzwerte(); neu(); },
   async grenzwerteVorgabe() { if (!await frage('Zurücksetzen?', 'Alle von dir geänderten Grenzwerte werden auf die Vorgabe gesetzt.', 'Zurücksetzen')) return; await db.einstellung('grenzwerte', {}); await ladeGrenzwerte(); neu(); }
 };
-const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...eigene };
+const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...PP.aktionen, ...eigene };
 
 // ---------- Navigation ----------
-const NAV = [['', 'Start', 'start'], ['projekte', 'Projekte', 'projekte'], ['check', 'Messcheck', 'messen'], ['rechner', 'Rechner', 'rechner'], ['suche', 'Suche', 'suche'], ['mehr', 'Mehr', 'mehr']];
-const WEGE = { '': start, check: t => t === 'motor' ? motorSeite() : M.checkSeite(t), messen: M.messWahl, projekte: P.projektListe, suche, p: P.projektSeite, a: P.knotenSeite, s: P.knotenSeite, k: M.kreisSeite, m: M.messungSeite, mehr, rechner: id => id ? R.seite(id) : R.liste() };
-const BEREICH = { messen: '', p: 'projekte', a: 'projekte', s: 'projekte', k: 'projekte', m: 'projekte' };
+const NAV = [['', 'Start', 'start'], ['projekte', 'Projekte', 'projekte'], ['check', 'Messcheck', 'messen'], ['rechner', 'Rechner', 'rechner'], ['mehr', 'Mehr', 'mehr']];
+const WEGE = { '': start, check: t => t === 'motor' ? motorSeite() : M.checkSeite(t), messen: M.messWahl, projekte: P.projektListe, suche, p: P.projektSeite, a: P.knotenSeite, pp: PP.protokollSeite, protokolle: PP.alleProtokolle, s: P.knotenSeite, k: M.kreisSeite, m: M.messungSeite, mehr, rechner: id => id ? R.seite(id) : R.liste() };
+const BEREICH = { messen: '', p: 'projekte', a: 'projekte', suche: 'projekte', pp: 'rechner', protokolle: 'rechner', s: 'projekte', k: 'projekte', m: 'projekte' };
 let lauf = 0, letzter = null;
 async function zeige() {
   const n = ++lauf, [weg = '', ...teile] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent), hier = location.hash; let s;
