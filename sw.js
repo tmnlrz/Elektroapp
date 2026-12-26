@@ -1,7 +1,7 @@
 // Offline-Betrieb. Bei jeder Änderung an der App VERSION hier UND in js/kern.js hochzählen.
-const VERSION = 'elektro-app-2.1';
+const VERSION = 'elektro-app-2.2';
 const DATEIEN = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
-  ...['abhilfe', 'app', 'beispiel', 'calc', 'db', 'diagnose', 'kern', 'limits', 'messarten', 'messen', 'motor', 'pdf', 'pdflesen', 'planlesen', 'projekt', 'protokoll', 'rechner', 'schaltung', 'schrankbau', 'ui'].map(n => `js/${n}.js`)];
+  ...['abhilfe', 'app', 'beispiel', 'calc', 'db', 'diagnose', 'kern', 'limits', 'messarten', 'messen', 'messstellen', 'motor', 'pdf', 'pdflesen', 'planlesen', 'projekt', 'protokoll', 'rechner', 'schaltung', 'schrankbau', 'ui'].map(n => `js/${n}.js`)];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('elektro-app-') && n !== VERSION).map(n => caches.delete(n)))).then(() => self.clients.claim())));

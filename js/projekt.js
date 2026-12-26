@@ -7,6 +7,8 @@ import { ampel, marke, KREISFELDER } from './messen.js';
 import { ergebnisHtml } from './rechner.js';
 import { datum } from './diagnose.js';
 import { protokollListe } from './protokoll.js';
+import { messenHtml, messenNach } from './messstellen.js';
+import { farbeVon } from './schrankbau.js';
 
 const f = (k, name, extra = {}) => ({ k, name, ...extra });
 const Z = (k, name, einheit, extra = {}) => ({ k, name, einheit, typ: 'zahl', ...extra });
@@ -25,7 +27,7 @@ const SPALTE = { leiste: 'Leiste', nr: 'Nr.', potenzial: 'Potenzial', innen: 'Zi
 const zelle = w => typeof w === 'number' ? fmt(w) : w === true ? 'ja' : w || '';
 const sortiere = (art, l) => [...l].sort((a, b) => art === 'check' ? (a.pos || 0) - (b.pos || 0) : art === 'klemme' ? vergl(a.leiste, b.leiste) || vergl(a.nr, b.nr) : vergl(LISTEN[art].titel(a), LISTEN[art].titel(b)));
 
-function listeHtml(art, eintraege, knoten, pid, kid) {
+export function listeHtml(art, eintraege, knoten, pid, kid) {
   const D = LISTEN[art], l = sortiere(art, eintraege.filter(e => e.art === art)), at = h`data-art="${art}" data-pid="${pid}" data-kid="${kid || ''}"`;
   const knoepfe = h`<div class="knopfreihe links">${art === 'check' ? h`<button class="k1" data-a="vorlage" ${at}>${icon('plus')}Vorlage laden</button>` : art === 'klemme' ? h`<button class="k1" data-a="klemmenErzeugen" ${at}>${icon('plus')}Klemmen erzeugen</button>` : art === 'kabel' ? h`<button class="k1" data-a="kabelErzeugen" ${at}>${icon('plus')}Kabel erzeugen</button><button class="k2" data-a="draehteErzeugen" ${at}>${icon('plus')}Drahtnummern erzeugen</button>` : ''}<button class="${art === 'bauteil' ? 'k1' : 'k2'}" data-a="eintrag" ${at}>${icon('plus')}${D.einzahl} einzeln</button>${l.length && art !== 'check' ? h`<button class="k2" data-a="csv" ${at}>${icon('laden')}Für Excel</button>` : ''}</div>`;
   if (!l.length) return h`${knoepfe}${leer(`Noch nichts in „${D.name}“.`)}`;
@@ -43,8 +45,10 @@ function baum(knoten, mess, eltern = '', tiefe = 0) {
 const lade = pid => Promise.all(['knoten', 'eintraege', 'messungen', 'notizen', 'dateien'].map(s => db.wo(s, 'projektId', pid)));
 const zaehle = (e, art) => e.filter(x => x.art === art).length;
 
+// Projekte, die zu einem Ordner im Schaltschrankbau gehören, stehen nur dort und nicht zusätzlich in den Projektlisten
+export const ordnerIds = async () => { const l = await db.einstellung('planordner'); return new Set((Array.isArray(l) ? l : []).map(o => o?.id).filter(Boolean)); };
 export async function projektListe() {
-  const [p, kn] = await Promise.all([db.alle('projekte'), db.alle('knoten')]); p.sort((a, b) => b.geaendert - a.geaendert); const offen = p.filter(x => !x.fertig), fertig = p.filter(x => x.fertig).sort((a, b) => b.fertig - a.fertig);
+  const [alleP, kn, zu] = await Promise.all([db.alle('projekte'), db.alle('knoten'), ordnerIds()]), p = alleP.filter(x => !zu.has(x.ordner)); p.sort((a, b) => b.geaendert - a.geaendert); const offen = p.filter(x => !x.fertig), fertig = p.filter(x => x.fertig).sort((a, b) => b.fertig - a.fertig);
   return { titel: 'Projekte', zurueck: '#/schrankbau', html: h`<button class="k1 voll" data-a="projekt">${icon('plus')}Neues Projekt</button><a class="suchknopf" href="#/suche">${icon('suche')}Alles durchsuchen …</a>${p.length ? h`<h2>In Arbeit</h2>${offen.length ? h`<div class="kacheln breit">${offen.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Gerade ist nichts in Arbeit.</p>`}<h2>Fertig</h2>${fertig.length ? h`<div class="kacheln breit">${fertig.map(x => projektKachel(x, kn))}</div>` : h`<p class="leise">Hier landen Projekte, die du als fertig ablegst.</p>`}` : leer('Noch kein Projekt.', h`<button class="k2" data-a="beispiel">Beispielprojekt ansehen</button>`)}` };
 }
 export const projektKachel = (p, kn) => { const n = a => kn.filter(k => k.projektId === p.id && k.art === a).length, s = n('schrank'), k = n('kreis'); return h`<a class="kachel projekt" href="#/p/${p.id}"><b>${p.name}</b>${p.fertig ? h`<span class="marke ok">${icon('ok')}fertig seit ${datum(p.fertig)}</span>` : ''}<small>${[p.kunde, p.ort].filter(Boolean).join(', ')}</small><small>${s} ${s === 1 ? 'Schrank' : 'Schränke'} · ${k} ${k === 1 ? 'Stromkreis' : 'Stromkreise'} · ${datum(p.geaendert)}</small></a>`; };
@@ -61,18 +65,20 @@ export async function projektSeite(id, tab = 'aufbau') {
 }
 
 // Maschine und Schaltschrank
-export async function knotenSeite(id, tab = 'kreise') {
+export async function knotenSeite(id, tab = 'kreise', modus) {
   const k = await db.hole('knoten', id); if (!k || k.art === 'kreis') return null;
-  const [kn, ei, me] = await lade(k.projektId), p = await db.hole('projekte', k.projektId), eltern = kn.find(x => x.id === k.elternId);
+  const [kn, ei, me, , da] = await lade(k.projektId), p = await db.hole('projekte', k.projektId), eltern = kn.find(x => x.id === k.elternId);
   const ids = db.nachfahren(kn, id), mein = ei.filter(e => ids.has(e.knotenId)); let inhalt;
   const aendern = h`<div class="knopfreihe links"><button class="k3" data-a="knoten" data-id="${id}">${icon('stift')}${ART[k.art]} ändern</button><button class="kWeg" data-a="knotenLoeschen" data-id="${id}">${icon('weg')}Löschen</button></div>`;
   if (k.art === 'maschine') return { titel: knotenName(k), unter: p?.name, zurueck: `#/p/${k.projektId}`, html: h`<button class="k1 voll" data-a="knoten" data-art="schrank" data-pid="${k.projektId}" data-eltern="${id}">${icon('plus')}Schaltschrank</button><ul class="baum">${baum(kn, me, id)}</ul>${aendern}` };
+  const ord = (await db.einstellung('planordner') || []).find(o => o.schrankId === id);
   if (LISTEN[tab]) inhalt = listeHtml(tab, mein, kn, k.projektId, id);
+  else if (tab === 'messen') inhalt = messenHtml(k, mein, da.filter(d => d.plan).sort((a, b) => b.erstellt - a.erstellt), modus);
   else if (tab === 'protokoll') inhalt = protokollListe(mein, k);
   else if (tab === 'waerme') inhalt = waermeHtml(k, mein);
   else { const kr = kn.filter(x => x.elternId === id && x.art === 'kreis'); inhalt = h`<div class="knopfreihe links"><button class="k1" data-a="knoten" data-art="kreis" data-pid="${k.projektId}" data-eltern="${id}">${icon('plus')}Stromkreis</button></div>${kr.length ? h`<ul class="baum">${baum(kn, me, id)}</ul>` : leer('Noch kein Stromkreis in diesem Schrank.')}${aendern}`; }
-  return { titel: knotenName(k), unter: [p?.name, eltern && knotenName(eltern)].filter(Boolean).join(' › '), zurueck: eltern ? `#/a/${eltern.id}` : `#/p/${k.projektId}`,
-    html: h`${reiter(`#/s/${id}`, [['kreise', 'Stromkreise'], ['protokoll', 'Prüfprotokoll', zaehle(mein, 'protokoll')], ...Object.entries(LISTEN).map(([a, x]) => [a, x.name, zaehle(mein, a)]), ['waerme', 'Wärme']], tab)}${inhalt}` };
+  return { titel: ord ? `${ord.name}: Schaltschrank` : knotenName(k), farbe: ord && farbeVon(ord), unter: ord ? `Schaltschrankbau › ${ord.name}` : [p?.name, eltern && knotenName(eltern)].filter(Boolean).join(' › '), zurueck: ord ? `#/schrankbau/${ord.id}` : eltern ? `#/a/${eltern.id}` : `#/p/${k.projektId}`, nach: tab === 'messen' ? el => messenNach(el, id) : null,
+    html: h`${reiter(`#/s/${id}`, [['kreise', 'Stromkreise'], ['messen', 'Messen'], ['protokoll', 'Prüfprotokoll', zaehle(mein, 'protokoll')], ...Object.entries(LISTEN).map(([a, x]) => [a, x.name, zaehle(mein, a)]), ['waerme', 'Wärme']], tab)}${inhalt}` };
 }
 function waermeHtml(k, ei) {
   const pv = ei.filter(e => e.art === 'bauteil').reduce((s, e) => s + (e.pv || 0) * (e.menge || 1), 0), ohne = ei.filter(e => e.art === 'bauteil' && !e.pv).length;
