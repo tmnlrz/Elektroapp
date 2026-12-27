@@ -17,10 +17,15 @@ const schoen = p => p.replace('-', ' – ');
 const spulenR = 'Mit dem Datenblatt vergleichen. OL heißt: Spule unterbrochen.';
 
 // Übliche Kontaktbezeichnung: letzte Ziffern 1-2 und 5-6 Öffner, 3-4 und 7-8 Schließer
-export const kontaktArt = p => { const a = parseInt(p, 10); return !(a > 0) ? '' : [1, 5].includes(a % 10) ? 'oeffner' : [3, 7].includes(a % 10) ? 'schliesser' : ''; };
+// Entscheidend ist die zweite Nummer, damit auch Wechsler stimmen (11-12 Öffner, 11-14 Schließer)
+export const kontaktArt = p => { const b = parseInt(String(p).split('-')[1], 10) % 10; return [2, 6].includes(b) ? 'oeffner' : [4, 8].includes(b) ? 'schliesser' : ''; };
 export function bauart(b) {
   const n = b.vermutet || /\(vermutet\)/.test(b.name || '') ? '' : (b.name || '').toLowerCase(), bu = (/-\d*([A-Z])/.exec(b.bmk || '') || [])[1] || '', kon = b.kontakte || [];
-  if (/umrichter|sanftanlauf|\bsps\b|steuerung \w*modul|sicherheitsrelais|baugruppe|netzwerk|switch|\bhmi\b/.test(n)) return 'elektronik';
+  if (/stromstoß/.test(n)) return 'schuetz';
+  if (/überspannung|stromwandler|amperemeter/.test(n)) return '';
+  if (/wechselstrommotor|gleichstrommotor|einphasenmotor/.test(n)) return 'motor1';
+  if (/endschalter|druckschalter|thermostat|schwimmerschalter|schlüsselschalter|fußschalter/.test(n)) return 'taster';
+  if (/umrichter|sanftanla|halbleiter(relais|schütz)|\bsps\b|steuerung \w*modul|sicherheitsrelais|baugruppe|netzwerk|switch|\bhmi\b/.test(n)) return 'elektronik';
   if (/zeitrelais/.test(n)) return 'zeitrelais';
   if (/motorschutzrelais|überlastrelais|thermorelais|bimetall/.test(n)) return 'ueberlast';
   if (/netzteil|netzgerät|stromversorgung/.test(n)) return 'netzteil';
@@ -60,6 +65,7 @@ const BAU = {
     return l.flatMap(p => { const o = kontaktArt(p) === 'oeffner'; return [kontakt(p + 'r', `${o ? 'Öffner' : 'Schließer'} ${schoen(p)}, nicht betätigt`, o ? 'zu' : 'auf'), kontakt(p + 'b', `${o ? 'Öffner' : 'Schließer'} ${schoen(p)}, betätigt`, o ? 'auf' : 'zu')]; });
   },
   motor() { return [...['U', 'V', 'W'].map(p => ({ k: p + '-PE', name: `${p} gegen Gehäuse (PE)`, modus: 'aus', art: 'iso', text: 'Motorkabel abgeklemmt, Prüfspannung 500 V' })), ...[['U1', 'V1'], ['V1', 'W1'], ['W1', 'U1']].map(([a, c]) => ohm(`${a}-${c}`, `Wicklung ${a} – ${c}`, 'Alle drei sollen fast gleich sein.', { soll: 'zu', gruppe: 'wicklung' })), ...['L1', 'L2', 'L3'].map(p => ({ k: 'I' + p, name: `Strom ${p}`, modus: 'ein', art: 'ampere', gruppe: 'strom', text: 'Mit der Zange, mit dem Typenschild vergleichen.' }))]; },
+  motor1() { return [{ k: 'W-PE', name: 'Wicklung gegen Gehäuse (PE)', modus: 'aus', art: 'iso', text: 'Motorkabel abgeklemmt, Elektronik und Kondensator ab, Prüfspannung 500 V' }, ohm('R', 'Wicklung', 'Mit dem Datenblatt vergleichen.', { soll: 'zu' }), volt('U', 'Spannung am Motor', 'Muss zum Typenschild passen.'), { k: 'I', name: 'Strom', modus: 'ein', art: 'ampere', text: 'Mit dem Typenschild vergleichen.' }]; },
   trafo() { return [ohm('Rp', 'Wicklung Eingang (primär)', 'Mit dem Datenblatt vergleichen.', { soll: 'zu' }), ohm('Rs', 'Wicklung Ausgang (sekundär)', 'Kleiner Wert ist normal.', { soll: 'zu' }), volt('Ue', 'Spannung am Eingang', 'Muss zum Typenschild passen.'), volt('Ua', 'Spannung am Ausgang (AC)', 'Muss zum Typenschild passen.')]; },
   netzteil() { return [volt('Ue', 'Spannung am Eingang', 'Muss zum Typenschild passen.'), volt('Ua', 'Spannung am Ausgang + gegen −', 'Ohne Last und mit Last messen.')]; },
   versorgung() { return [volt('Ue', 'Spannung am Eingang', 'Muss zum Typenschild passen.'), volt('Ua', 'Spannung am Ausgang', 'Muss zum Typenschild passen.')]; },

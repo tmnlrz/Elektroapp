@@ -106,4 +106,18 @@ export async function uebernimm(datei, wahl, schrankId, projektName) {
   if (liste.length || mehr.length) await db.speichere('eintraege', [...liste, ...mehr]); if (!datei.projektId) await db.speichere('dateien', { ...datei, projektId: s.projektId });
   return { neu: liste.length, da: schon, ergaenzt: mehr.length, ordner: o?.id, schrank: s.id };
 }
+// Gezeichnete Schaltpläne: Bauteile und Klemmen im Ordner folgen der Zeichnung von selbst.
+// Feste Kennungen, damit zwei Geräte nicht dasselbe doppelt anlegen. Entfernt wird nur, was aus dieser Zeichnung kam und noch keinen Messwert hat.
+export async function teileAusZeichnung(d) {
+  const e = ausZeichnung(d.zeichnung), ordner = await ordnerListe(), o = ordner.find(x => x.id === d.ordner); if (!o) return 0; const [da, kn] = await Promise.all([db.alle('dateien'), db.alle('knoten')]); let s = ordnerSchrank(o, da.filter(x => x.plan), kn);
+  if (!s) { if (!e.bauteile.length && !e.klemmen.length) return 0; const r = await uebernimm(d, { bauteile: [], klemmen: [], kabel: [] }, 'ordner', ''); s = await db.hole('knoten', r.schrank); }
+  const ei = (await db.wo('eintraege', 'projektId', s.projektId)).filter(x => x.knotenId === s.id), gemessen = new Set(ei.filter(x => x.art === 'messwert').map(x => x.ref)), schreib = [], soll = new Set();
+  for (const [art, l, name] of [['bauteil', e.bauteile, x => x.bmk], ['klemme', e.klemmen, x => `${x.leiste}:${x.nr}`]]) for (const x of l) {
+    const id = `z${d.id}-${art}-${name(x).replace(/[^A-Za-z0-9:+.-]/g, '_')}`, alt = ei.find(q => q.id === id) || ei.find(q => q.art === art && (art === 'bauteil' ? q.bmk : LISTEN.klemme.titel(q)) === name(x)); soll.add(id);
+    if (alt && alt.quelle !== d.id) { const f = (x.kontakte || []).filter(q => !alt.kontakte?.includes(q)); if (f.length) schreib.push({ ...alt, kontakte: [...(alt.kontakte || []), ...f].sort(vergl) }); continue; }
+    const plan = art === 'bauteil' ? { bmk: x.bmk, menge: alt?.menge || 1, kontakte: [...x.kontakte].sort(vergl), planSeiten: x.seiten, planName: x.name, name: alt && alt.name !== alt.planName ? alt.name : x.name } : { leiste: x.leiste, nr: x.nr, potenzial: x.potenzial || alt?.potenzial || '' }, y = { innen: '', aussen: '', typ: '', artikel: '', ...alt, ...plan, id, art, quelle: d.id, projektId: s.projektId, knotenId: s.id };
+    if (!alt || db.kanon(alt) !== db.kanon({ ...y })) schreib.push(y);
+  }
+  const weg = ei.filter(x => x.quelle === d.id && !soll.has(x.id) && !gemessen.has(x.art === 'bauteil' ? 'b:' + x.bmk : 'l:' + x.leiste)); if (schreib.length) await db.speichere('eintraege', schreib); for (const x of weg) await db.loesche('eintraege', x.id); return schreib.length + weg.length;
+}
 export const aktionen = { async planLesen({ id }) { geh(`#/auslesen/${id}`); } };

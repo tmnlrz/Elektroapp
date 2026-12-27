@@ -65,10 +65,10 @@ export function dialog({ titel, felder = [], inhalt = '', ok = 'Speichern', gefa
     const d = document.createElement('dialog');
     d.innerHTML = h`<form novalidate><h2>${titel}</h2>${inhalt}<div class="felder">${felder.map(feld)}</div><p class="fehlertext" role="alert"></p>
       <div class="knopfreihe"><button type="button" class="k2" data-ab>${abbrechen}</button><button type="submit" class="${gefahr ? 'kGefahr' : 'k1'}">${ok}</button></div></form>`.s;
-    let erg = null;
-    d.querySelector('[data-ab]').onclick = () => d.close();
-    d.querySelector('form').onsubmit = e => { e.preventDefault(); try { const w = lies(e.target, felder); pruefe?.(w); erg = w; d.close(); } catch (x) { d.querySelector('.fehlertext').textContent = x.message; } };
-    d.onclose = () => { d.remove(); fertig(erg); };
+    let erg = null, aus = false; const ende = () => { if (aus) return; aus = true; if (d.open) d.close(); d.remove(); fertig(erg); }; // nicht auf das close-Ereignis warten, das kommt manchmal spät
+    d.querySelector('[data-ab]').onclick = ende;
+    d.querySelector('form').onsubmit = e => { e.preventDefault(); try { const w = lies(e.target, felder); pruefe?.(w); erg = w; ende(); } catch (x) { d.querySelector('.fehlertext').textContent = x.message; } };
+    d.onclose = ende;
     document.body.append(d); d.showModal();
   });
 }
