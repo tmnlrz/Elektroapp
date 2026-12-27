@@ -99,7 +99,7 @@ export async function protokollSeite(id) {
 let warte = () => Promise.resolve();
 const hole = async id => { await warte(); return db.hole('eintraege', id); };
 
-function zeichenfeld(c) {
+export function zeichenfeld(c) {
   const g = c.getContext('2d'), zug = []; let z = null; c.width = 900; c.height = 300; g.lineWidth = 5; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#0a1730';
   const pos = e => { const r = c.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))].map(x => Number(x.toFixed(4))); };
   c.onpointerdown = e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch { /* nicht nötig */ } z = pos(e); zug.push(z); g.beginPath(); g.moveTo(z[0] * 900, z[1] * 300); g.lineTo(z[0] * 900 + 0.1, z[1] * 300); g.stroke(); };

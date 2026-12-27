@@ -22,7 +22,7 @@ export class Pdf {
   farbe(hex) { const f = [1, 3, 5].map(i => n2(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' '); this.s.push(`${f} RG`); return this; }
   flaeche(p) { this.s.push(`${p.map(([x, y], i) => `${n2(x)} ${n2(this.H - y)} ${i ? 'l' : 'm'}`).join(' ')} h f`); return this; }
   kasten(x, y, b, h, d = 0.8) { this.s.push(`${d} w ${n2(x)} ${n2(this.H - y - h)} ${n2(b)} ${n2(h)} re S`); return this; }
-  zug(p, d = 1) { if (p.length === 1) p = [p[0], [p[0][0] + 0.6, p[0][1]]]; this.s.push(`${d} w 1 J 1 j ${p.map(([x, y], i) => `${n2(x)} ${n2(this.H - y)} ${i ? 'l' : 'm'}`).join(' ')} S 0 J 0 j`); return this; }
+  zug(p, d = 1, strich) { if (strich) { this.s.push('[5 5] 0 d'); this.zug(p, d); this.s.push('[] 0 d'); return this; } if (p.length === 1) p = [p[0], [p[0][0] + 0.6, p[0][1]]]; this.s.push(`${d} w 1 J 1 j ${p.map(([x, y], i) => `${n2(x)} ${n2(this.H - y)} ${i ? 'l' : 'm'}`).join(' ')} S 0 J 0 j`); return this; }
   blob() {
     const o = [], n = this.seiten.length; o[1] = '<< /Type /Catalog /Pages 2 0 R /Lang (de-AT) >>'; o[2] = `<< /Type /Pages /Count ${n} /Kids [${this.seiten.map((_, i) => `${6 + i * 2} 0 R`).join(' ')}] >>`;
     const F = x => `<< /Type /Font /Subtype /Type1 /BaseFont /${x} /Encoding /WinAnsiEncoding >>`; o[3] = F('Helvetica'); o[4] = F('Helvetica-Bold'); o[5] = `<< /Title (${maskiert(this.titel)}) /Producer (Elektro-App) >>`;

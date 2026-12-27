@@ -1,5 +1,5 @@
 // Offline-Betrieb. Bei jeder Änderung an der App VERSION hier UND in js/kern.js hochzählen.
-const VERSION = 'elektro-app-2.7';
+const VERSION = 'elektro-app-2.8';
 const DATEIEN = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   ...['abgleich', 'abhilfe', 'app', 'beispiel', 'calc', 'db', 'diagnose', 'kern', 'limits', 'messarten', 'messen', 'messstellen', 'motor', 'pdf', 'pdflesen', 'planlesen', 'projekt', 'protokoll', 'rechner', 'schaltung', 'schaltzeichen', 'schrankbau', 'simulation', 'ui', 'zeichnen'].map(n => `js/${n}.js`)];
 

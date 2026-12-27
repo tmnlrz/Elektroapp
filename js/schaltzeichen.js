@@ -106,7 +106,8 @@ export function drahtText(w) { if (!w.q) return []; const st = strecken(w).sort(
 export const def = e => Object.hasOwn(ZEICHEN, e?.t) ? ZEICHEN[e.t] : null;
 export const pins = e => (def(e)?.pins || []).map(([x, y]) => [e.x + x, e.y + y]);
 const gleich = (a, b) => a[0] === b[0] && a[1] === b[1];
-export function weg(w) { const k = w.v ? [w.a[0], w.b[1]] : [w.b[0], w.a[1]]; return [w.a, k, w.b].filter((q, i, l) => !i || !gleich(q, l[i - 1])); }
+// m = Lage des mittleren Stücks, wenn die Leitung verschoben wurde (v: waagrecht auf Höhe m, sonst senkrecht bei x = m)
+export function weg(w) { const { a, b, m } = w, k = Number.isFinite(m) ? (w.v ? [[a[0], m], [b[0], m]] : [[m, a[1]], [m, b[1]]]) : [w.v ? [a[0], b[1]] : [b[0], a[1]]]; return [a, ...k, b].filter((q, i, l) => !i || !gleich(q, l[i - 1])); }
 const strecken = w => { const q = weg(w); return q.slice(1).map((b, i) => [q[i], b]); };
 const auf = (q, [a, b]) => a[0] === b[0] ? q[0] === a[0] && q[1] >= Math.min(a[1], b[1]) && q[1] <= Math.max(a[1], b[1]) : a[1] === b[1] && q[1] === a[1] && q[0] >= Math.min(a[0], b[0]) && q[0] <= Math.max(a[0], b[0]);
 
@@ -124,15 +125,38 @@ export function trenneLeitung(bl, e) {
       const [s, z] = st[k], runter = s[1] < z[1]; return [...st.slice(0, k), [s, runter ? a : b], [runter ? b : a, z], ...st.slice(k + 1)].filter(([u, v]) => !gleich(u, v)).map(([u, v]) => ({ a: [...u], b: [...v], v: false })); }); }
 }
 // Verschiebt ein Zeichen, angeschlossene Leitungsenden gehen mit
-export function verschiebe(bl, e, dx, dy) { const vor = pins(e); e.x += dx; e.y += dy; for (const w of bl.leit) for (const k of ['a', 'b']) if (vor.some(q => gleich(q, w[k]))) w[k] = [w[k][0] + dx, w[k][1] + dy]; }
+export function verschiebe(bl, e, dx, dy) { const vor = pins(e), alt = bl.leit.map(strecken), neu = bl.leit.flatMap((w, i) => vor.some(q => gleich(q, w.a) || gleich(q, w.b)) ? [i] : []); versetze(bl, e, vor, dx, dy); zieheNach(bl, alt, neu); }
+// Abzweige bleiben dran: Enden, die auf einer verlegten Leitung lagen, wandern auf ihren neuen Weg
+function zieheNach(bl, alt, start) {
+  const offen = [...start], da = new Set(start), pi = bl.teile.filter(def).flatMap(pins); while (offen.length) { const i = offen.pop(), st = strecken(bl.leit[i]); if (!st.length) continue;
+    bl.leit.forEach((v, j) => { if (j === i) return; for (const k of ['a', 'b']) { const q = v[k]; if (!alt[i].some(s => auf(q, s)) || st.some(s => auf(q, s)) || pi.some(p => gleich(p, q))) continue;
+      const nah = st.map(([a, b]) => [Math.min(Math.max(q[0], Math.min(a[0], b[0])), Math.max(a[0], b[0])), Math.min(Math.max(q[1], Math.min(a[1], b[1])), Math.max(a[1], b[1]))]).sort((a, b) => Math.hypot(a[0] - q[0], a[1] - q[1]) - Math.hypot(b[0] - q[0], b[1] - q[1]))[0]; v[k] = nah; if (!da.has(j)) { da.add(j); offen.push(j); } } }); }
+}
+function versetze(bl, e, vor, dx, dy) { e.x += dx; e.y += dy; for (const w of bl.leit) { let n = 0; for (const k of ['a', 'b']) if (vor.some(q => gleich(q, w[k]))) { w[k] = [w[k][0] + dx, w[k][1] + dy]; n++; } if (n === 2 && Number.isFinite(w.m)) w.m += w.v ? dy : dx; } }
+// Leitung anfassen: welches Stück, was hängt daran, hängt sie irgendwo fest?
+export function fasseLeitung(bl, i, q) {
+  const w = bl.leit[i], ab = ([a, b]) => { const x = Math.min(Math.max(q[0], Math.min(a[0], b[0])), Math.max(a[0], b[0])), y = Math.min(Math.max(q[1], Math.min(a[1], b[1])), Math.max(a[1], b[1])); return Math.hypot(q[0] - x, q[1] - y); }, s = strecken(w).sort((a, b) => ab(a) - ab(b))[0]; if (!s) return null;
+  const fest = p => bl.teile.some(e => def(e) && pins(e).some(x => gleich(x, p))) || bl.leit.some((v, j) => j !== i && strecken(v).some(x => auf(p, x)));
+  return { w: structuredClone(w), waag: s[0][1] === s[1][1], lage: s[0][1] === s[1][1] ? s[0][1] : s[0][0], frei: !fest(w.a) && !fest(w.b), anhang: bl.leit.flatMap((v, j) => j === i ? [] : ['a', 'b'].filter(k => auf(v[k], s) && !gleich(v[k], w.a) && !gleich(v[k], w.b)).map(k => ({ j, k, q: [...v[k]] }))) };
+}
+// Verschiebt das gefasste Stück um dx, dy. Freie Leitungen wandern ganz, angeschlossene behalten ihre Enden.
+export function schiebeLeitung(bl, i, f, dx, dy) {
+  const { w } = f; if (f.frei) { bl.leit[i] = { ...w, a: [w.a[0] + dx, w.a[1] + dy], b: [w.b[0] + dx, w.b[1] + dy], ...(Number.isFinite(w.m) ? { m: w.m + (w.v ? dy : dx) } : {}) }; return; }
+  const m = f.lage + (f.waag ? dy : dx); bl.leit[i] = { ...w, v: f.waag, m }; for (const x of f.anhang) bl.leit[x.j][x.k] = f.waag ? [x.q[0], m] : [m, x.q[1]];
+}
+// Kennzeichen ändern. Bei Spule oder Motorschutz ziehen die zugehörigen Kontakte mit. Liefert die Zahl der mitgeänderten Stellen.
+export function benenne(z, e, neu) {
+  const alt = e.n, d = def(e); let n = neu.trim(); if (d?.kz && /^\d*[A-Z]{1,3}\d/.test(n)) n = '-' + n; e.n = n; if (!alt || alt === n || !d?.eig) return 0;
+  const alle = z.blaetter.flatMap(b => b.teile).filter(x => x !== e && x.n === alt && def(x)); if (alle.some(x => def(x).eig && x.t === e.t)) return 0; const mit = alle.filter(x => def(x).folgt); for (const x of mit) x.n = n; return mit.length;
+}
 
 // ---------- Ausgabe ----------
 const zahl = x => Number.isFinite(Number(x)) ? Number(x) : 0;
 export function formen(e, bl, betaetigt = false) {
   const d = def(e); if (!d) return []; BET = betaetigt; let grund; try { grund = d.z(); } finally { BET = false; } const x = zahl(e.x), y = zahl(e.y), f = [...grund], [x0, y0, , y1] = d.box, m = (y0 + y1) / 2, // Klemmen in einer Reihe: der Name der Leiste steht nur einmal links
-    reihe = e.t === 'klemme' && bl?.teile.some(o => o !== e && o.t === 'klemme' && o.n === e.n && o.y === e.y && o.x < e.x && e.x - o.x <= 80), name = reihe ? '' : e.n; if (e.t === 'klemme' && e.a?.[0]) f.push(t(9, -5, e.a[0], 11));
-  if (name) f.push(t(x0 - 6, m + (e.b ? 0 : 5), name, 14, 'end', true)); if (e.b) f.push(t(x0 - 6, m + 14, e.b, 10, 'end'));
-  if (e.t !== 'klemme') d.pins.forEach(([px, py], i) => { const s = e.a?.[i]; if (s) f.push(t(px + 5, d.oben ? py - 3 : py === 0 ? py + 11 : i === d.pe ? py - 5 : py - 3, s, 10)); });
+    reihe = e.t === 'klemme' && bl?.teile.some(o => o !== e && o.t === 'klemme' && o.n === e.n && o.y === e.y && o.x < e.x && e.x - o.x <= 80), name = reihe ? '' : e.n; if (e.t === 'klemme' && e.a?.[0]) f.push([...t(9, -5, e.a[0], 11), 'a0']);
+  if (name) f.push([...t(x0 - 6, m + (e.b ? 0 : 5), name, 14, 'end', true), 'n']); if (e.b) f.push([...t(x0 - 6, m + 14, e.b, 10, 'end'), 'b']);
+  if (e.t !== 'klemme') d.pins.forEach(([px, py], i) => { const s = e.a?.[i]; if (s) f.push([...t(px + 5, d.oben ? py - 3 : py === 0 ? py + 11 : i === d.pe ? py - 5 : py - 3, s, 10), 'a' + i]); });
   return f.map(q => q[0] === 'p' || q[0] === 'f' ? [q[0], q[1].map(([a, b]) => [a + x, b + y])] : q[0] === 't' || q[0] === 'r' ? [q[0], q[1] + x, q[2] + y, ...q.slice(3)] : [q[0], q[1] + x, q[2] + y, q[3] + x, q[4] + y]);
 }
 // Blatteinteilung: oben 1 bis 10, links A bis F. Adresse einer Stelle, zum Beispiel C4
@@ -142,15 +166,17 @@ export const adresse = (x, y) => REIHEN[grenze((y - 36) / RH, REIHEN.length)] + 
 export function adresseVon(bl, x) { const e = bl?.teile[x.i], d = def(e), w = bl?.leit[x.leit]; return d ? adresse(e.x + (d.box[0] + d.box[2]) / 2, e.y + (d.box[1] + d.box[3]) / 2) : w ? adresse(...w.a) : ''; }
 // Rahmen mit Einteilung und Schriftfeld
 export function rahmen(z, i, name) {
-  const f = [['r', 20, 20, 1148, 800], l(20, 36, 1168, 36), l(36, 36, 36, 768), ...[...REIHEN].flatMap((b, k) => [...(k ? [l(20, 36 + RH * k, 36, 36 + RH * k)] : []), t(28, 36 + RH * (k + 0.5) + 4, b, 11, 'middle')]), r(20, 768, 1148, 52), ...[640, 860, 1020].map(x => l(x, 768, x, 820)), t(32, 790, name, 15, 'start', true), t(32, 808, z.zusatz || '', 11), t(652, 799, z.blaetter[i].name || '', 13, 'start', true), t(872, 799, z.datum || '', 12), t(1032, 799, `Blatt ${i + 1} von ${z.blaetter.length}`, 13, 'start', true)];
-  for (let k = 0; k < 10; k++) { const x = 20 + 114.8 * k; if (k) f.push(l(x, 20, x, 36)); f.push(t(x + 57, 33, String(k + 1), 11, 'middle')); } return f;
+  const f = [['r', 20, 20, 1148, 800], l(20, 36, 1168, 36), l(36, 36, 36, 768), ...[...REIHEN].flatMap((b, k) => [...(k ? [l(20, 36 + RH * k, 36, 36 + RH * k)] : []), t(28, 36 + RH * (k + 0.5) + 4, b, 11, 'middle')]), r(20, 768, 1148, 52), ...[640, 860, 1020].map(x => l(x, 768, x, 820)), t(32, 790, name, name.length > 38 ? 10.5 : 15, 'start', true), t(32, 808, z.zusatz || '', 11), t(652, 799, z.blaetter[i].name || '', 13, 'start', true), t(872, 799, z.datum || '', 12), t(1032, 799, `Blatt ${i + 1} von ${z.blaetter.length}`, 13, 'start', true)];
+  for (let k = 0; k < 10; k++) { const x = 20 + 114.8 * k; if (k) f.push(l(x, 20, x, 36)); f.push(t(x + 57, 33, String(k + 1), 11, 'middle')); }
+  const s = z.sign; f.push(l(430, 768, 430, 820), t(438, 780, s?.name ? `Unterschrift: ${s.name}` : 'Unterschrift', 9)); if (s?.zug?.length) { for (const q of s.zug) { const u = []; for (let j = 0; j + 1 < q.length; j += 2) u.push([440 + zahl(q[j]) * 108, 782 + zahl(q[j + 1]) * 36]); if (u.length === 1) u.push([u[0][0] + 1, u[0][1]]); f.push(['p', u]); } f.push(t(634, 815, new Date(zahl(s.ts)).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric' }), 9, 'end')); if (s.alt) f.push(t(634, 803, 'danach geändert', 8, 'end')); }
+  return f;
 }
 const n1 = x => Math.round(zahl(x) * 10) / 10;
-export const svg = f => f.map(q => q[0] === 't' ? `<text x="${n1(q[1])}" y="${n1(q[2])}" font-size="${n1(q[4])}" text-anchor="${q[5]}"${q[6] ? ' font-weight="700"' : ''}>${esc(q[3])}</text>` : q[0] === 'r' ? `<rect x="${n1(q[1])}" y="${n1(q[2])}" width="${n1(q[3])}" height="${n1(q[4])}"/>` : q[0] === 'p' ? `<polyline points="${q[1].map(a => a.map(n1).join()).join(' ')}"/>` : q[0] === 'f' ? `<polygon points="${q[1].map(a => a.map(n1).join()).join(' ')}"/>` : `<line x1="${n1(q[1])}" y1="${n1(q[2])}" x2="${n1(q[3])}" y2="${n1(q[4])}"${q[0] === 'd' ? ' stroke-dasharray="6 4"' : ''}/>`).join('');
+export const svg = f => f.map(q => q[0] === 't' ? `<text x="${n1(q[1])}" y="${n1(q[2])}" font-size="${n1(q[4])}" text-anchor="${q[5]}"${q[6] ? ' font-weight="700"' : ''}${q[7] ? ` data-feld="${q[7]}"` : ''}>${esc(q[3])}</text>` : q[0] === 'r' ? `<rect x="${n1(q[1])}" y="${n1(q[2])}" width="${n1(q[3])}" height="${n1(q[4])}"/>` : q[0] === 'p' ? `<polyline points="${q[1].map(a => a.map(n1).join()).join(' ')}"/>` : q[0] === 'f' ? `<polygon points="${q[1].map(a => a.map(n1).join()).join(' ')}"/>` : `<line x1="${n1(q[1])}" y1="${n1(q[2])}" x2="${n1(q[3])}" y2="${n1(q[4])}"${q[0] === 'd' ? ' stroke-dasharray="6 4"' : ''}/>`).join('');
 export const mini = k => { const [a, b, c, d] = ZEICHEN[k].box; return h`<svg class="mini" viewBox="${a - 6} ${b - 6} ${c - a + 12} ${d - b + 12}" aria-hidden="true">${roh(svg(ZEICHEN[k].z()))}</svg>`; };
 export function zeichnungPdf(z, name) {
   const d = new Pdf(name, true), s = d.B / B, u = f => { for (const q of f) { if (q[0] === 't') { const g = q[4] * s, b = breite(q[3], g, q[6]); d.text(q[1] * s - (q[5] === 'end' ? b : q[5] === 'middle' ? b / 2 : 0), q[2] * s, q[3], g, { fett: q[6] }); } else if (q[0] === 'r') d.kasten(q[1] * s, q[2] * s, q[3] * s, q[4] * s, 1.1); else if (q[0] === 'p') d.zug(q[1].map(a => a.map(x => x * s)), 1.1); else if (q[0] === 'f') d.flaeche(q[1].map(a => a.map(x => x * s))); else d.linie(q[1] * s, q[2] * s, q[3] * s, q[4] * s, 1.1, q[0] === 'd'); } };
-  z.blaetter.forEach((bl, i) => { if (i) d.neueSeite(); u(rahmen(z, i, name)); for (const w of bl.leit) { d.farbe(aderFarbe(w)); u([['p', weg(w)]]); d.farbe('#000000'); u(drahtText(w)); } u(knoten(bl).map(([x, y]) => punkt(x, y))); for (const e of bl.teile) u(formen(e, bl)); for (const x of bl.texte) u([t(x.x, x.y, x.s, x.g || 14)]); });
+  z.blaetter.forEach((bl, i) => { if (i) d.neueSeite(); u(rahmen(z, i, name)); const ad = aderFarben(bl); bl.leit.forEach((w, j) => { d.farbe(ad[j].f); u([['p', weg(w)]]); if (ad[j].gg) { d.farbe('#f5d327'); d.zug(weg(w).map(a => a.map(x => x * s)), 1.1, true); } d.farbe('#000000'); u(drahtText(w)); }); u(knoten(bl).map(([x, y]) => punkt(x, y))); for (const e of bl.teile) u(formen(e, bl)); for (const x of bl.texte) u([t(x.x, x.y, x.s, x.g || 14)]); });
   return d.blob();
 }
 
@@ -158,8 +184,12 @@ export function zeichnungPdf(z, name) {
 const KENN = /^-?\d{0,3}[A-Z]{1,3}\d/;
 // Potenzial je Anschlusspunkt: alles, was über Leitungen direkt mit einem Potenzial verbunden ist
 function potenziale(bl) {
-  const st = bl.leit.map(strecken), pot = new Map(), quellen = bl.teile.flatMap(x => x.t === 'potenzial' && x.n ? [{ x: x.x, y: x.y, n: x.n }] : ['ein230', 'ein400', 'dc24'].includes(x.t) ? pins(x).map(([a, b], i) => ({ x: a, y: b, n: ZEICHEN[x.t].nr[i] })) : []); for (const e of quellen) { const offen = [[e.x, e.y]], da = new Set(); while (offen.length) { const q = offen.pop(), k = q.join(); if (da.has(k)) continue; da.add(k); pot.set(k, e.n); bl.leit.forEach((w, i) => { if (st[i].some(s => auf(q, s))) { offen.push(w.a, w.b); for (const v of bl.leit) for (const p of [v.a, v.b]) if (st[i].some(s => auf(p, s))) offen.push(p); for (const x of bl.teile) if (x.t === 'klemme' && st[i].some(s => auf([x.x, x.y], s))) offen.push([x.x, x.y]); } }); } } return pot;
+  const st = bl.leit.map(strecken), pot = new Map(), quellen = bl.teile.flatMap(x => x.t === 'potenzial' && x.n ? [{ x: x.x, y: x.y, n: x.n }] : x.t === 'erde' ? [{ x: x.x, y: x.y, n: 'PE' }] : ['ein230', 'ein400', 'dc24'].includes(x.t) ? pins(x).map(([a, b], i) => ({ x: a, y: b, n: ZEICHEN[x.t].nr[i] })) : []);
+  // Schwächer als eine Einspeisung: Anschlüsse, die selbst N oder PE heißen
+  for (const x of bl.teile) if (def(x) && !['potenzial', 'ein230', 'ein400', 'dc24'].includes(x.t)) pins(x).forEach(([a, b], i) => { if (/^(N|PE|PEN)$/.test(x.a?.[i] || '')) quellen.push({ x: a, y: b, n: x.a[i] }); }); for (const e of quellen) { const offen = [[e.x, e.y]], da = new Set(); while (offen.length) { const q = offen.pop(), k = q.join(); if (da.has(k)) continue; da.add(k); if (!pot.has(k)) pot.set(k, e.n); bl.leit.forEach((w, i) => { if (st[i].some(s => auf(q, s))) { offen.push(w.a, w.b); for (const v of bl.leit) for (const p of [v.a, v.b]) if (st[i].some(s => auf(p, s))) offen.push(p); for (const x of bl.teile) if (x.t === 'klemme' && st[i].some(s => auf([x.x, x.y], s))) offen.push([x.x, x.y]); } }); } } return pot;
 }
+// Farbe jeder Leitung: N immer hellblau, PE immer grün-gelb, sonst die gewählte Aderfarbe
+export function aderFarben(bl) { const pot = potenziale(bl); return bl.leit.map(w => { const p = String(pot.get(w.a.join()) || pot.get(w.b.join()) || '').trim().toUpperCase(); return /^\d?N$/.test(p) ? { f: ADERN.N[1], fest: 'N' } : /^PEN?$/.test(p) ? { f: ADERN.PE[1], gg: true, fest: 'PE' } : { f: aderFarbe(w), gg: w.f === 'PE' }; }); }
 export function ausZeichnung(z) {
   const teile = new Map(), kl = new Map();
   z.blaetter.forEach((bl, i) => { const pot = potenziale(bl);
