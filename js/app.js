@@ -16,6 +16,7 @@ import * as L from './planlesen.js';
 import * as MS from './messstellen.js';
 import * as AB from './abgleich.js';
 import * as ZE from './zeichnen.js';
+import * as ST from './stueckliste.js';
 import { beispielAnlegen } from './beispiel.js';
 
 const $ = id => document.getElementById(id);
@@ -92,7 +93,7 @@ const eigene = {
   async grenzwert({ id }) { const l = LIMITS.find(x => x.id === id), w = await dialog({ titel: l.name, inhalt: h`<p class="leise">Vorgabe: ${fmt(l.wert)} ${l.einheit}. ${l.quelle}</p>`, felder: [{ k: 'w', name: 'Wert (leer = Vorgabe)', typ: 'zahl', einheit: l.einheit, wert: eingabe(Number(K.L[id].toPrecision(6))) }], pruefe: x => { if (x.w === 0) throw new Error('Der Wert muss größer als 0 sein.'); } }); if (!w) return; const e = { ...K.eigene }; if (w.w === undefined || Math.abs(w.w - l.wert) < l.wert * 1e-4) delete e[id]; else e[id] = w.w; await db.einstellung('grenzwerte', e); await ladeGrenzwerte(); neu(); },
   async grenzwerteVorgabe() { if (!await frage('Zurücksetzen?', 'Alle von dir geänderten Grenzwerte werden auf die Vorgabe gesetzt.', 'Zurücksetzen')) return; await db.einstellung('grenzwerte', {}); await ladeGrenzwerte(); neu(); }
 };
-const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...PP.aktionen, ...S.aktionen, ...L.aktionen, ...MS.aktionen, ...AB.aktionen, ...ZE.aktionen, ...eigene };
+const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...PP.aktionen, ...S.aktionen, ...L.aktionen, ...MS.aktionen, ...AB.aktionen, ...ZE.aktionen, ...ST.aktionen, ...eigene };
 
 // ---------- Navigation ----------
 const NAV = [['', 'Start', 'start'], ['schrankbau', 'Schaltschrankbau', 'schrank', 'Schrank'], ['check', 'Messcheck', 'messen'], ['rechner', 'Rechner', 'rechner'], ['mehr', 'Mehr', 'mehr']];
