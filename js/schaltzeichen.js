@@ -135,9 +135,14 @@ export function formen(e, bl, betaetigt = false) {
   if (e.t !== 'klemme') d.pins.forEach(([px, py], i) => { const s = e.a?.[i]; if (s) f.push(t(px + 5, d.oben ? py - 3 : py === 0 ? py + 11 : i === d.pe ? py - 5 : py - 3, s, 10)); });
   return f.map(q => q[0] === 'p' || q[0] === 'f' ? [q[0], q[1].map(([a, b]) => [a + x, b + y])] : q[0] === 't' || q[0] === 'r' ? [q[0], q[1] + x, q[2] + y, ...q.slice(3)] : [q[0], q[1] + x, q[2] + y, q[3] + x, q[4] + y]);
 }
-// Rahmen mit Pfadnummern und Schriftfeld
+// Blatteinteilung: oben 1 bis 10, links A bis F. Adresse einer Stelle, zum Beispiel C4
+const REIHEN = 'ABCDEF', RH = (768 - 36) / REIHEN.length, grenze = (x, n) => Math.min(n - 1, Math.max(0, Math.floor(x)));
+export const adresse = (x, y) => REIHEN[grenze((y - 36) / RH, REIHEN.length)] + (grenze((x - 20) / 114.8, 10) + 1);
+// Adresse eines Zeichens nach seiner Mitte, einer Leitung nach ihrem Anfang
+export function adresseVon(bl, x) { const e = bl?.teile[x.i], d = def(e), w = bl?.leit[x.leit]; return d ? adresse(e.x + (d.box[0] + d.box[2]) / 2, e.y + (d.box[1] + d.box[3]) / 2) : w ? adresse(...w.a) : ''; }
+// Rahmen mit Einteilung und Schriftfeld
 export function rahmen(z, i, name) {
-  const f = [['r', 20, 20, 1148, 800], l(20, 36, 1168, 36), r(20, 768, 1148, 52), ...[640, 860, 1020].map(x => l(x, 768, x, 820)), t(32, 790, name, 15, 'start', true), t(32, 808, z.zusatz || '', 11), t(652, 799, z.blaetter[i].name || '', 13, 'start', true), t(872, 799, z.datum || '', 12), t(1032, 799, `Blatt ${i + 1} von ${z.blaetter.length}`, 13, 'start', true)];
+  const f = [['r', 20, 20, 1148, 800], l(20, 36, 1168, 36), l(36, 36, 36, 768), ...[...REIHEN].flatMap((b, k) => [...(k ? [l(20, 36 + RH * k, 36, 36 + RH * k)] : []), t(28, 36 + RH * (k + 0.5) + 4, b, 11, 'middle')]), r(20, 768, 1148, 52), ...[640, 860, 1020].map(x => l(x, 768, x, 820)), t(32, 790, name, 15, 'start', true), t(32, 808, z.zusatz || '', 11), t(652, 799, z.blaetter[i].name || '', 13, 'start', true), t(872, 799, z.datum || '', 12), t(1032, 799, `Blatt ${i + 1} von ${z.blaetter.length}`, 13, 'start', true)];
   for (let k = 0; k < 10; k++) { const x = 20 + 114.8 * k; if (k) f.push(l(x, 20, x, 36)); f.push(t(x + 57, 33, String(k + 1), 11, 'middle')); } return f;
 }
 const n1 = x => Math.round(zahl(x) * 10) / 10;
