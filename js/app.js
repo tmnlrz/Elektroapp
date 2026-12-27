@@ -15,6 +15,7 @@ import * as S from './schrankbau.js';
 import * as L from './planlesen.js';
 import * as MS from './messstellen.js';
 import * as AB from './abgleich.js';
+import * as ZE from './zeichnen.js';
 import { beispielAnlegen } from './beispiel.js';
 
 const $ = id => document.getElementById(id);
@@ -91,14 +92,14 @@ const eigene = {
   async grenzwert({ id }) { const l = LIMITS.find(x => x.id === id), w = await dialog({ titel: l.name, inhalt: h`<p class="leise">Vorgabe: ${fmt(l.wert)} ${l.einheit}. ${l.quelle}</p>`, felder: [{ k: 'w', name: 'Wert (leer = Vorgabe)', typ: 'zahl', einheit: l.einheit, wert: eingabe(Number(K.L[id].toPrecision(6))) }], pruefe: x => { if (x.w === 0) throw new Error('Der Wert muss größer als 0 sein.'); } }); if (!w) return; const e = { ...K.eigene }; if (w.w === undefined || Math.abs(w.w - l.wert) < l.wert * 1e-4) delete e[id]; else e[id] = w.w; await db.einstellung('grenzwerte', e); await ladeGrenzwerte(); neu(); },
   async grenzwerteVorgabe() { if (!await frage('Zurücksetzen?', 'Alle von dir geänderten Grenzwerte werden auf die Vorgabe gesetzt.', 'Zurücksetzen')) return; await db.einstellung('grenzwerte', {}); await ladeGrenzwerte(); neu(); }
 };
-const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...PP.aktionen, ...S.aktionen, ...L.aktionen, ...MS.aktionen, ...AB.aktionen, ...eigene };
+const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...PP.aktionen, ...S.aktionen, ...L.aktionen, ...MS.aktionen, ...AB.aktionen, ...ZE.aktionen, ...eigene };
 
 // ---------- Navigation ----------
 const NAV = [['', 'Start', 'start'], ['schrankbau', 'Schaltschrankbau', 'schrank', 'Schrank'], ['check', 'Messcheck', 'messen'], ['rechner', 'Rechner', 'rechner'], ['mehr', 'Mehr', 'mehr']];
 // Eigene Zeichnung: Hutschiene mit Reihenklemmen und Schaltgeräten
 const HELD = roh(`<svg viewBox="0 0 420 150" aria-hidden="true"><rect x="0" y="66" width="420" height="16" rx="3" class="schiene"/>${[0, 1, 2, 3, 4, 5].map(i => `<g transform="translate(${14 + i * 34} 22)"><rect width="30" height="104" rx="4" class="geraet"/><circle cx="15" cy="11" r="4" class="loch"/><circle cx="15" cy="93" r="4" class="loch"/><rect x="9" y="${i === 3 ? 54 : 38}" width="12" height="16" rx="2" class="hebel"/><path d="M15 0V-22M15 104v24" class="draht"/></g>`).join('')}${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<g transform="translate(${236 + i * 17} 38)"><rect width="15" height="72" rx="2" class="${i === 9 ? 'pe' : 'klemme'}"/><circle cx="7.5" cy="10" r="3" class="loch"/><circle cx="7.5" cy="62" r="3" class="loch"/><path d="M7.5 0v-38M7.5 72v40" class="draht"/></g>`).join('')}</svg>`);
-const WEGE = { '': start, schrankbau: S.schrankbauSeite, auslesen: L.auslesenSeite, check: t => t === 'motor' ? motorSeite() : M.checkSeite(t), messen: M.messWahl, projekte: P.projektListe, suche, p: P.projektSeite, a: P.knotenSeite, pp: PP.protokollSeite, protokolle: PP.alleProtokolle, s: P.knotenSeite, k: M.kreisSeite, m: M.messungSeite, mehr, rechner: id => id ? R.seite(id) : R.liste() };
-const BEREICH = { messen: '', projekte: 'schrankbau', auslesen: 'schrankbau', p: 'schrankbau', a: 'schrankbau', suche: 'schrankbau', pp: 'rechner', protokolle: 'rechner', s: 'schrankbau', k: 'schrankbau', m: 'schrankbau' };
+const WEGE = { '': start, schrankbau: S.schrankbauSeite, auslesen: L.auslesenSeite, zeichnen: ZE.zeichnenSeite, check: t => t === 'motor' ? motorSeite() : M.checkSeite(t), messen: M.messWahl, projekte: P.projektListe, suche, p: P.projektSeite, a: P.knotenSeite, pp: PP.protokollSeite, protokolle: PP.alleProtokolle, s: P.knotenSeite, k: M.kreisSeite, m: M.messungSeite, mehr, rechner: id => id ? R.seite(id) : R.liste() };
+const BEREICH = { messen: '', projekte: 'schrankbau', auslesen: 'schrankbau', zeichnen: 'schrankbau', p: 'schrankbau', a: 'schrankbau', suche: 'schrankbau', pp: 'rechner', protokolle: 'rechner', s: 'schrankbau', k: 'schrankbau', m: 'schrankbau' };
 // Jeder Bereich hat seine eigene Farbe, Ordner bringen ihre selbst mit
 const FARBE = { '': 0, schrankbau: 0, check: 1, rechner: 2, protokolle: 3, mehr: 6 };
 let lauf = 0, letzter = null;

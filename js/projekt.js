@@ -9,6 +9,7 @@ import { datum } from './diagnose.js';
 import { protokollListe } from './protokoll.js';
 import { messenHtml, messenNach } from './messstellen.js';
 import { farbeVon } from './schrankbau.js';
+import { zeichnungPdf } from './schaltzeichen.js';
 
 const f = (k, name, extra = {}) => ({ k, name, ...extra });
 const Z = (k, name, einheit, extra = {}) => ({ k, name, einheit, typ: 'zahl', ...extra });
@@ -155,10 +156,10 @@ export const aktionen = {
     ladeHerunter(csv([...D.spalten.map(s => SPALTE[s]), 'Schrank', ...(art === 'kabel' ? ['Ader'] : [])], zeilen), dateiname(`${p.name}_${D.name}.csv`)); },
   async notiz({ id, pid }) { const n = id ? await db.hole('notizen', id) : { projektId: pid }, kn = await db.wo('knoten', 'projektId', pid); const w = await dialog({ titel: id ? 'Notiz ändern' : 'Neue Notiz', felder: [f('titel', 'Titel', { wert: n.titel }), f('text', 'Text', { typ: 'text+', pflicht: true, wert: n.text, breit: true }), ...(kn.length ? [f('knotenId', 'Gehört zu', { typ: 'select', wert: n.knotenId, opt: [['', 'ganzes Projekt'], ...kn.map(k => [k.id, pfadText(kn, k)])] })] : [])] }); if (!w) return; await db.speichere('notizen', { ...n, ...w }); neu(); },
   async notizLoeschen({ id }) { if (!await frage('Notiz löschen?', 'Die Notiz wird endgültig gelöscht.', 'Löschen', true)) return; await db.loesche('notizen', id); neu(); },
-  async dateiAuf({ id }) { const d = await db.hole('dateien', id); if (!BILD.test(d.mime) && d.mime !== 'application/pdf') return ladeHerunter(d.blob, d.name); const u = URL.createObjectURL(d.blob);
+  async dateiAuf({ id }) { const d = await db.hole('dateien', id); if (d.zeichnung) return geh(`#/zeichnen/${id}`); if (!BILD.test(d.mime) && d.mime !== 'application/pdf') return ladeHerunter(d.blob, d.name); const u = URL.createObjectURL(d.blob);
     if (d.mime === 'application/pdf') { if (!window.open(u, '_blank')) ladeHerunter(d.blob, d.name); setTimeout(() => URL.revokeObjectURL(u), 600000); return; }
     await dialog({ titel: d.name, inhalt: h`<img class="bild" alt="${d.name}" src="${u}">`, ok: 'Schließen', abbrechen: 'Zurück' }); URL.revokeObjectURL(u); },
-  async dateiLaden({ id }) { const d = await db.hole('dateien', id); ladeHerunter(d.blob, d.name); },
+  async dateiLaden({ id }) { const d = await db.hole('dateien', id); if (d.zeichnung) return ladeHerunter(zeichnungPdf(d.zeichnung, d.name), dateiname(d.name) + '.pdf'); ladeHerunter(d.blob, d.name); },
   async dateiWeg({ id }) { const d = await db.hole('dateien', id); if (!await frage('Dokument löschen?', `„${d.name}“ wird endgültig aus der App gelöscht.`, 'Löschen', true)) return; await db.loesche('dateien', id); neu(); }
 };
 function passeAdern(adern, n) { if (!(n > 1)) return n === 1 ? undefined : adern; const a = [...(adern || [])]; while (a.length < n) a.push({ nr: String(a.length + 1), von: '', nach: '' }); return a.slice(0, n); }

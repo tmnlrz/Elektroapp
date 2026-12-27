@@ -5,6 +5,8 @@ import { h, icon, dialog, meldung, leer } from './ui.js';
 import { K, neu, reiter, vergl } from './kern.js';
 import { fmt } from './calc.js';
 import { datum } from './diagnose.js';
+import { Pdf, umbrechen } from './pdf.js';
+import { ladeHerunter, dateiname } from './ui.js';
 
 // ---------- Welche Messstellen gibt es? ----------
 // Stelle: { k, name, modus: 'aus' (spannungsfrei) | 'ein', art: 'kontakt'|'iso'|'ohm'|'volt'|'ampere'|'diode', soll, gruppe, nenn, text }
@@ -126,7 +128,7 @@ export function messenHtml(k, ei, plaene, modus, basis = `#/s/${k.id}/messen`) {
   const ges = zahl(modus), da = hier.reduce((a, g) => a + g.z.filter(x => x.b).length, 0), auf = zeige.flatMap(g => g.z.filter(x => x.b?.s === 'schlecht').map(x => `${g.titel}: ${x.s.name}`));
   return h`${reiter(basis, [['aus', 'Spannungsfrei', zahl('aus')], ['ein', 'Unter Spannung', zahl('ein')]], modus)}
     ${modus === 'aus' ? h`<p class="vorsicht">${icon('warn')} Nur im spannungsfreien Zustand messen: Fünf Sicherheitsregeln einhalten.</p>` : h`<p class="vorsicht">${icon('warn')} Messung an der spannungsführenden Anlage: nur mit geeignetem Messgerät und Schutzausrüstung.</p>`}
-    ${ges ? h`<p class="fortschritt"><progress max="${ges}" value="${da}"></progress> ${da} von ${ges} gemessen</p>` : ''}
+    ${ges ? h`<p class="fortschritt"><progress max="${ges}" value="${da}"></progress> ${da} von ${ges} gemessen</p>` : ''}${zeige.some(g => g.z.some(x => x.b)) ? h`<div class="knopfreihe links"><button class="k2" data-a="messPdf" data-id="${k.id}">${icon('laden')}Messprotokoll als PDF</button></div>` : ''}
     ${auf.length ? h`<section class="karte befund auffaellig"><h3>${icon('warn')} Das solltest du dir ansehen</h3><ul>${auf.map(x => h`<li>${x}</li>`)}</ul></section>` : ''}
     ${plan ? h`<div class="knopfreihe links">${basis.startsWith('#/s/') ? h`<button class="k2" data-a="dateiAuf" data-id="${plan.id}">${icon('datei')}Schaltplan öffnen</button>` : ''}${plan.mime === 'application/pdf' && !ei.some(e => e.art === 'bauteil' && e.kontakte?.length) ? h`<a class="k3" href="#/auslesen/${plan.id}">${icon('lesen')}Plan nochmal auslesen: lädt Kontakte nach</a>` : ''}</div>` : ''}
     <div class="messliste">${hier.map(g => { const n = g.z.filter(x => x.b).length, s = g.z.some(x => x.b?.s === 'schlecht'); return h`<details class="karte" data-ref="${g.ref}" ${offen.has(k.id + g.ref) ? 'open' : ''}><summary><span><b class="bmk f${g.farbe ?? 1}">${g.titel}</b> ${g.unter}<small>${g.seiten?.length ? `Plan Seite ${g.seiten.join(', ')} · ` : ''}${n} von ${g.z.length} gemessen</small></span>${s ? h`<span class="marke auffaellig">${icon('warn')}prüfen</span>` : n === g.z.length ? h`<span class="marke ok">${icon('ok')}erledigt</span>` : ''}</summary>
@@ -136,7 +138,30 @@ export function messenHtml(k, ei, plaene, modus, basis = `#/s/${k.id}/messen`) {
 }
 export function messenNach(el, kid) { for (const d of el.querySelectorAll('.messliste details')) d.ontoggle = () => { d.open ? offen.add(kid + d.dataset.ref) : offen.delete(kid + d.dataset.ref); }; }
 
+// ---------- Messprotokoll ----------
+// kopf: { titel, anlage, pruefer, geraet, offen: auch nicht gemessene Punkte }
+export function messprotokollPdf(kopf, ei, L) {
+  const d = new Pdf('Messprotokoll ' + kopf.titel), X = 42, E = 553, SP = [X, 222, 372, 452, 508], g = 8.4; let y = 48, n = 0, schlecht = 0, fehlt = 0;
+  d.text(X, y, 'Messprotokoll', 18, { fett: true }); y += 24;
+  [['Schaltplan', kopf.titel], ['Datum', datum(kopf.ts || Date.now())], ['Anlage', kopf.anlage], ['Messgerät', kopf.geraet], ['Geprüft von', kopf.pruefer]].forEach(([a, b], i) => { const x = i % 2 ? 315 : X, yy = y + Math.floor(i / 2) * 17; d.text(x, yy, a + ':', 9.5).text(x + 62, yy, b || '', 9.5, { fett: true, max: 170 }).linie(x + 62, yy + 3, x + 228, yy + 3); }); y += 50;
+  const spalten = () => { ['Messpunkt', 'Sollwert / Hinweis', 'Messwert', 'Gemessen', 'Ergebnis'].forEach((t, i) => d.text(SP[i], y, t, 8, { fett: true })); y += 4; d.linie(X, y, E, y, 0.8); }, platz = b => { if (y + b <= 795) return; d.neueSeite(); y = 44; spalten(); };
+  for (const [m, t] of [['aus', 'Spannungsfrei gemessen'], ['ein', 'Unter Spannung gemessen']]) { let kopfDa = false;
+    for (const gr of gruppen(ei)) { const w = messwerte(ei, gr.ref), letzte = Object.fromEntries(Object.entries(w).map(([q, l]) => [q, l[0].w])), z = gr.st.filter(s => s.modus === m && (kopf.offen || w[s.k])); if (!z.length) continue;
+      if (!kopfDa) { platz(60); y += 14; d.text(X, y, t, 12, { fett: true }); y += 16; spalten(); kopfDa = true; } platz(34); y += 15; d.text(X, y, `${gr.titel}  ${gr.unter || ''}`, 9.5, { fett: true, max: E - X }); y += 3;
+      for (const s of z) { const v = w[s.k]?.[0], b = bewerte(s, letzte, L, gr.st), name = umbrechen(s.name, g, 172), so = umbrechen((b?.s === 'schlecht' ? b.text : sollText(s)) || '', 7.4, 142), hh = Math.max(name.length, so.length) * 10 + 3; platz(hh); name.forEach((q, i) => d.text(SP[0] + 6, y + 10 + i * 10, q, g)); so.forEach((q, i) => d.text(SP[1], y + 10 + i * 10, q, 7.4));
+        d.text(SP[2], y + 10, v ? wertText(s, v.w) : '', g, { fett: true, max: 76 }).text(SP[3], y + 10, v ? datum(v.ts) : '', 7.6, { max: 52 }).text(SP[4], y + 10, !v ? 'offen' : b.s === 'gut' ? 'in Ordnung' : b.s === 'schlecht' ? 'AUFFÄLLIG' : 'notiert', 7.8, { fett: b?.s === 'schlecht', max: 45 }); if (v) n++; else fehlt++; if (b?.s === 'schlecht') schlecht++; y += hh; d.linie(X, y, E, y, 0.25); } } }
+  platz(90); y += 22; d.text(X, y, `${n} Messwerte, davon ${schlecht} auffällig${kopf.offen ? `, ${fehlt} Punkte offen` : ''}`, 10, { fett: true }); y += 14;
+  for (const q of umbrechen('„Notiert“ heißt: Der Wert ist mit Datenblatt oder Plan zu vergleichen, die App hat ihn nicht bewertet. „In Ordnung“ gilt nur für den einzelnen Messwert und die in der App eingestellten Grenzwerte. Das Protokoll ist keine Freigabe der Anlage.', 8, E - X)) { d.text(X, y, q, 8); y += 11; }
+  y += 34; d.linie(X, y, X + 222, y).text(X, y + 10, 'Datum, Unterschrift', 8); const a = d.seiten.length; d.seiten.forEach((s, i) => { d.s = s; d.text(X, 822, `Seite ${i + 1} von ${a}`, 7).text(455, 822, 'Erstellt mit Elektro-App', 7); });
+  return d.blob();
+}
+
 export const aktionen = {
+  async messPdf({ id }) {
+    const k = await db.hole('knoten', id), ei = (await db.wo('eintraege', 'projektId', k.projektId)).filter(e => e.knotenId === id), p = await db.hole('projekte', k.projektId), titel = p?.ordner ? p.name : [p?.name, k.name].filter(Boolean).join(', ');
+    const w = await dialog({ titel: 'Messprotokoll', ok: 'PDF speichern', felder: [{ k: 'anlage', name: 'Anlage oder Auftrag' }, { k: 'pruefer', name: 'Geprüft von', wert: await db.einstellung('pruefer') }, { k: 'geraet', name: 'Messgerät', wert: await db.einstellung('messgeraet') }, { k: 'offen', name: 'Auch nicht gemessene Punkte anführen', typ: 'check' }] }); if (!w) return;
+    if (w.pruefer) await db.einstellung('pruefer', w.pruefer); if (w.geraet) await db.einstellung('messgeraet', w.geraet); ladeHerunter(messprotokollPdf({ ...w, titel }, ei, K.L), dateiname('Messprotokoll ' + titel) + '.pdf'); meldung('Messprotokoll gespeichert');
+  },
   async messstelle({ id, ref, k }) {
     const kn = await db.hole('knoten', id), ei = (await db.wo('eintraege', 'projektId', kn.projektId)).filter(e => e.knotenId === id), g = gruppen(ei).find(x => x.ref === ref), s = g?.st.find(x => x.k === k); if (!s) return;
     const alt = messwerte(ei, ref)[k]?.[0], felder = s.art === 'kontakt' ? [{ k: 'op', name: 'Was zeigt das Messgerät?', typ: 'select', wert: alt?.w.op || '', opt: [['', 'bitte wählen'], ['zu', 'Durchgang'], ['auf', 'kein Durchgang (OL)']] }]
