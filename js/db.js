@@ -34,7 +34,8 @@ export const wo = (s, index, wert) => tx([s], 'readonly', t => t.objectStore(s).
 // 'stand' = Zeitpunkt der letzten echten Änderung, danach entscheidet der Abgleich. 'geaendert' rutscht bei Projekten auch mit.
 export const beiAenderung = { fn: null };
 const std = x => x?.stand || x?.geaendert || 0, WEG = 'weg:', NUR_HIER = id => id === 'letzteSicherung' || id.startsWith(WEG);
-const vermerke = (t, s, ids, ts = Date.now()) => { for (const i of ids) t.objectStore('einstellungen').put({ id: `${WEG}${s}:${i}`, wert: ts }); };
+// Der Vermerk ist nie älter als der gelöschte Stand. Sonst käme Gelöschtes zurück, wenn die Uhr des anderen Geräts vorgeht.
+const vermerke = (t, s, liste) => { const jetzt = Date.now(); for (const x of liste) t.objectStore('einstellungen').put({ id: `${WEG}${s}:${x.id}`, wert: Math.max(jetzt, std(x)) }); };
 export async function speichere(s, daten) {
   const liste = Array.isArray(daten) ? daten : [daten], jetzt = Date.now();
   for (const d of liste) { d.stand = Math.max(jetzt, std(d) + 1); d.id ||= uid(); d.erstellt ||= jetzt; d.geaendert = jetzt; }
@@ -47,12 +48,12 @@ export async function speichere(s, daten) {
   if (s !== 'einstellungen' || liste.some(d => !NUR_HIER(d.id))) beiAenderung.fn?.();
   return daten;
 }
-export const loesche = async (s, id) => { await tx([...new Set([s, 'einstellungen'])], 'readwrite', t => { t.objectStore(s).delete(id); vermerke(t, s, [id]); }); beiAenderung.fn?.(); };
+export const loesche = async (s, id) => { await tx([...new Set([s, 'einstellungen'])], 'readwrite', t => { const o = t.objectStore(s), r = o.get(id); r.onsuccess = () => { o.delete(id); vermerke(t, s, [r.result || { id }]); }; }); beiAenderung.fn?.(); };
 
 export async function loescheProjekt(id) {
   const stores = Object.keys(INDEX);
-  const weg = await Promise.all(stores.map(async s => [s, (await wo(s, 'projektId', id)).map(x => x.id)]));
-  await tx(['projekte', 'einstellungen', ...stores], 'readwrite', t => { t.objectStore('projekte').delete(id); vermerke(t, 'projekte', [id]); for (const [s, ids] of weg) { for (const i of ids) t.objectStore(s).delete(i); vermerke(t, s, ids); } });
+  const weg = await Promise.all(stores.map(async s => [s, await wo(s, 'projektId', id)])), p = await hole('projekte', id) || { id };
+  await tx(['projekte', 'einstellungen', ...stores], 'readwrite', t => { t.objectStore('projekte').delete(id); vermerke(t, 'projekte', [p]); for (const [s, l] of weg) { for (const x of l) t.objectStore(s).delete(x.id); vermerke(t, s, l); } });
   beiAenderung.fn?.();
 }
 export function nachfahren(knoten, id) {
@@ -64,7 +65,7 @@ export async function loescheKnoten(k) {
   const [kn, ei, me, no, da] = await Promise.all(['knoten', 'eintraege', 'messungen', 'notizen', 'dateien'].map(s => wo(s, 'projektId', k.projektId)));
   const ids = nachfahren(kn, k.id);
   await tx(['knoten', 'eintraege', 'messungen', 'notizen', 'dateien', 'einstellungen'], 'readwrite', t => {
-    vermerke(t, 'knoten', ids); vermerke(t, 'eintraege', ei.filter(e => ids.has(e.knotenId)).map(e => e.id)); vermerke(t, 'messungen', me.filter(m => ids.has(m.kreisId)).map(m => m.id));
+    vermerke(t, 'knoten', kn.filter(x => ids.has(x.id))); vermerke(t, 'eintraege', ei.filter(e => ids.has(e.knotenId))); vermerke(t, 'messungen', me.filter(m => ids.has(m.kreisId)));
     for (const i of ids) t.objectStore('knoten').delete(i);
     for (const e of ei) if (ids.has(e.knotenId)) t.objectStore('eintraege').delete(e.id);
     for (const m of me) if (ids.has(m.kreisId)) t.objectStore('messungen').delete(m.id);
@@ -80,7 +81,7 @@ export async function einstellung(id, wert) {
   // Ordner werden einzeln abgeglichen: je Ordner Änderungszeit, gelöschte als Vermerk
   if (id === 'planordner' && Array.isArray(wert)) { const vor = new Map((Array.isArray(alt?.wert) ? alt.wert : []).map(o => [o.id, o])), jetzt = Date.now(), roh = ({ stand, ...o }) => kanon(o);
     wert = wert.map(o => { const a = vor.get(o.id); return a && roh(a) === roh(o) ? a : { ...o, stand: Math.max(jetzt, (a?.stand || 0) + 1) }; });
-    const da = new Set(wert.map(o => o.id)), weg = [...vor.keys()].filter(i => !da.has(i)); if (weg.length) await tx(['einstellungen'], 'readwrite', t => vermerke(t, 'ordner', weg)); }
+    const da = new Set(wert.map(o => o.id)), weg = [...vor.values()].filter(o => !da.has(o.id)); if (weg.length) await tx(['einstellungen'], 'readwrite', t => vermerke(t, 'ordner', weg)); }
   await speichere('einstellungen', { id, wert, stand: alt && std(alt) });
 }
 

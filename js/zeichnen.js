@@ -23,7 +23,7 @@ export async function zeichnenSeite(id) {
       <div class="zblatt" id="zblatt" tabindex="0" aria-label="Zeichenblatt"><svg viewBox="0 0 ${Z.B} ${Z.H}" id="zsvg"></svg></div>
       <div class="zleiste" id="zauswahl" hidden></div>
       <div class="zeichenwahl">${gruppen.map((g, i) => h`<details class="karte" ${i < 3 ? 'open' : ''}><summary>${g}</summary><div class="zgitter">${Object.entries(Z.ZEICHEN).filter(([, x]) => x.g === g).map(([k, x]) => h`<button data-setze="${k}">${Z.mini(k)}<span>${x.kurz || x.name}</span></button>`)}</div></details>`)}</div>
-      <div class="knopfreihe links"><button class="k1" data-a="zeichnungPdf" data-id="${id}">${icon('datei')}Als PDF öffnen</button><button class="k2" data-a="zeichnungLaden" data-id="${id}">${icon('laden')}PDF speichern</button><button class="k2" data-a="zeichnungPruefen">${icon('ok')}Zeichnung prüfen</button><button class="k2" data-a="zeichnungTeile" data-id="${id}">${icon('messen')}Messpunkte erstellen</button></div>
+      <div class="knopfreihe links"><button class="k1" data-a="zeichnungPdf" data-id="${id}">${icon('datei')}Als PDF öffnen</button><button class="k2" data-a="zeichnungLaden" data-id="${id}">${icon('laden')}PDF speichern</button><button class="k2" data-a="zeichnungPruefen">${icon('ok')}Zeichnung prüfen</button><button class="k2" data-a="zeichnungTeile" data-id="${id}">${icon('messen')}Messpunkte erstellen</button><button class="kWeg" data-a="planWeg" data-id="${id}">${icon('weg')}Schaltplan löschen</button></div>
       <p class="leise">Wird von selbst gespeichert. Die App kontrolliert nur die Zeichnung, nicht ob die Schaltung richtig funktioniert.</p></div>`, nach: el => richteEin(el, d) };
 }
 
