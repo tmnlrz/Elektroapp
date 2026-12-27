@@ -176,7 +176,7 @@ export const svg = f => f.map(q => q[0] === 't' ? `<text x="${n1(q[1])}" y="${n1
 export const mini = k => { const [a, b, c, d] = ZEICHEN[k].box; return h`<svg class="mini" viewBox="${a - 6} ${b - 6} ${c - a + 12} ${d - b + 12}" aria-hidden="true">${roh(svg(ZEICHEN[k].z()))}</svg>`; };
 export function zeichnungPdf(z, name) {
   const d = new Pdf(name, true), s = d.B / B, u = f => { for (const q of f) { if (q[0] === 't') { const g = q[4] * s, b = breite(q[3], g, q[6]); d.text(q[1] * s - (q[5] === 'end' ? b : q[5] === 'middle' ? b / 2 : 0), q[2] * s, q[3], g, { fett: q[6] }); } else if (q[0] === 'r') d.kasten(q[1] * s, q[2] * s, q[3] * s, q[4] * s, 1.1); else if (q[0] === 'p') d.zug(q[1].map(a => a.map(x => x * s)), 1.1); else if (q[0] === 'f') d.flaeche(q[1].map(a => a.map(x => x * s))); else d.linie(q[1] * s, q[2] * s, q[3] * s, q[4] * s, 1.1, q[0] === 'd'); } };
-  z.blaetter.forEach((bl, i) => { if (i) d.neueSeite(); u(rahmen(z, i, name)); const ad = aderFarben(bl); bl.leit.forEach((w, j) => { const q = weg(w).map(a => a.map(x => x * s)), m = k => [STRICH[k][0].map(x => x * s), STRICH[k][1] * s]; d.farbe(ad[j].f); d.zug(q, 1.1, ad[j].strich && m(ad[j].strich)); if (ad[j].gg) { d.farbe('#f5d327'); d.zug(q, 0.7, m('GELB')); } d.farbe('#000000'); u(drahtText(w)); }); u(knoten(bl).map(([x, y]) => punkt(x, y))); for (const e of bl.teile) u(formen(e, bl)); for (const x of bl.texte) u([t(x.x, x.y, x.s, x.g || 14)]); });
+  z.blaetter.forEach((bl, i) => { if (i) d.neueSeite(); u(rahmen(z, i, name)); const ad = aderFarben(bl); bl.leit.forEach((w, j) => { const q = weg(w).map(a => a.map(x => x * s)), dick = ad[j].gg ? 1.6 : 1.1; d.farbe(ad[j].f); d.zug(q, dick, ad[j].n && [NSTRICH[0].map(x => x * s), 0]); if (ad[j].gg) { d.farbe('#f5d327'); d.zug(q, dick, [GELB[0].map(x => x * s), 0]); } d.farbe('#000000'); u(drahtText(w)); }); u(knoten(bl).map(([x, y]) => punkt(x, y))); for (const e of bl.teile) u(formen(e, bl)); for (const x of bl.texte) u([t(x.x, x.y, x.s, x.g || 14)]); });
   return d.blob();
 }
 
@@ -188,10 +188,10 @@ function potenziale(bl) {
   // Schwächer als eine Einspeisung: Anschlüsse, die selbst N oder PE heißen
   for (const x of bl.teile) if (def(x) && !['potenzial', 'ein230', 'ein400', 'dc24'].includes(x.t)) pins(x).forEach(([a, b], i) => { if (/^(N|PE|PEN)$/.test(x.a?.[i] || '')) quellen.push({ x: a, y: b, n: x.a[i] }); }); for (const e of quellen) { const offen = [[e.x, e.y]], da = new Set(); while (offen.length) { const q = offen.pop(), k = q.join(); if (da.has(k)) continue; da.add(k); if (!pot.has(k)) pot.set(k, e.n); else { const a = [pot.get(k), e.n].map(x => /^\d?N$/i.test(x) ? 'N' : /^PE$/i.test(x) ? 'PE' : ''); if (a.includes('N') && a.includes('PE')) pot.nPe ||= [e.x, e.y]; } bl.leit.forEach((w, i) => { if (st[i].some(s => auf(q, s))) { offen.push(w.a, w.b); for (const v of bl.leit) for (const p of [v.a, v.b]) if (st[i].some(s => auf(p, s))) offen.push(p); for (const x of bl.teile) if (x.t === 'klemme' && st[i].some(s => auf([x.x, x.y], s))) offen.push([x.x, x.y]); } }); } } return pot;
 }
-// Strichart: N gestrichelt, PE Strich-Punkt mit gelbem Kern in den langen Strichen [Muster, Versatz]
-export const STRICH = { N: [[12, 6], 0], PE: [[16, 5, 3, 5], 0], GELB: [[6, 23], -5] };
+// PE: grüne und gelbe Striche im Wechsel, N: blau gestrichelt [Muster, Versatz]. Alle anderen Leitungen sind durchgezogen.
+export const GELB = [[10, 10], 0], NSTRICH = [[12, 6], 0];
 // Farbe jeder Leitung: N immer hellblau, PE immer grün-gelb, sonst die gewählte Aderfarbe
-export function aderFarben(bl) { const pot = potenziale(bl); return bl.leit.map(w => { const p = String(pot.get(w.a.join()) || pot.get(w.b.join()) || '').trim().toUpperCase(); return /^\d?N$/.test(p) ? { f: ADERN.N[1], fest: 'N', strich: 'N' } : /^PEN?$/.test(p) ? { f: ADERN.PE[1], gg: true, fest: 'PE', strich: 'PE' } : { f: aderFarbe(w), gg: w.f === 'PE', strich: ['N', 'PE'].includes(w.f) ? w.f : '' }; }); }
+export function aderFarben(bl) { const pot = potenziale(bl); return bl.leit.map(w => { const p = String(pot.get(w.a.join()) || pot.get(w.b.join()) || '').trim().toUpperCase(); return /^\d?N$/.test(p) ? { f: ADERN.N[1], fest: 'N', n: true } : /^PEN?$/.test(p) ? { f: ADERN.PE[1], gg: true, fest: 'PE' } : { f: aderFarbe(w), gg: w.f === 'PE', n: w.f === 'N' }; }); }
 export function ausZeichnung(z) {
   const teile = new Map(), kl = new Map();
   z.blaetter.forEach((bl, i) => { const pot = potenziale(bl);
