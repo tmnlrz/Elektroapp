@@ -114,6 +114,7 @@ dialog { width: min(720px, calc(100vw - 20px)); max-height: calc(100dvh - 20px);
 .reiter ~ .reiter a[aria-current] { background: var(--flaeche2); color: var(--text); box-shadow: inset 0 0 0 2px var(--akzent); } .messliste summary { color: var(--text); }
 .mitFarbe { border-left: 6px solid var(--akzent); background: color-mix(in srgb, var(--akzent) 16%, var(--flaeche)); } .startkachel { border-left: 5px solid var(--akzent); }
 .bmk { display: inline-block; margin-right: 6px; padding: 1px 9px; border-radius: 7px; background: var(--akzent); color: var(--auf-akzent); }
+.version { display: flex; align-items: center; gap: 4px; } .sync { display: grid; place-items: center; width: 40px; height: 40px; margin: -8px 0; color: var(--leise); } .sync .ic { width: 18px; height: 18px; } .sync.ok .ic { color: var(--gruen); } .sync.fehler .ic { color: var(--gelb); } .sync.laeuft .ic { animation: dreh 1.2s linear infinite; } @keyframes dreh { to { transform: rotate(360deg); } } @media (prefers-reduced-motion: reduce) { .sync .ic { animation: none !important; } }
 /* Startseite 2.0 */
 .dateien li > .nurIcon { flex: none; width: 50px; min-height: 50px; padding: 0; background: none; color: var(--leise); display: grid; place-items: center; } .dateien .vorschau > span:last-child { flex: 1; }
 .typ { display: grid; place-items: center; flex: none; width: 46px; height: 54px; border-radius: 8px; background: var(--flaeche2); color: var(--akzent); font-size: 12px; font-weight: 600; }

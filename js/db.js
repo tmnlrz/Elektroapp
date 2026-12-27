@@ -31,23 +31,29 @@ export const hole = (s, id) => tx([s], 'readonly', t => t.objectStore(s).get(id)
 export const alle = s => tx([s], 'readonly', t => t.objectStore(s).getAll());
 export const wo = (s, index, wert) => tx([s], 'readonly', t => t.objectStore(s).index(index).getAll(wert));
 
+// 'stand' = Zeitpunkt der letzten echten Änderung, danach entscheidet der Abgleich. 'geaendert' rutscht bei Projekten auch mit.
+export const beiAenderung = { fn: null };
+const std = x => x?.stand || x?.geaendert || 0, WEG = 'weg:', NUR_HIER = id => id === 'letzteSicherung' || id.startsWith(WEG);
+const vermerke = (t, s, ids, ts = Date.now()) => { for (const i of ids) t.objectStore('einstellungen').put({ id: `${WEG}${s}:${i}`, wert: ts }); };
 export async function speichere(s, daten) {
   const liste = Array.isArray(daten) ? daten : [daten], jetzt = Date.now();
-  for (const d of liste) { d.id ||= uid(); d.erstellt ||= jetzt; d.geaendert = jetzt; }
+  for (const d of liste) { d.stand = Math.max(jetzt, std(d) + 1); d.id ||= uid(); d.erstellt ||= jetzt; d.geaendert = jetzt; }
   const pids = [...new Set(liste.map(d => d.projektId).filter(Boolean))];
   await tx(pids.length ? [s, 'projekte'] : [s], 'readwrite', t => {
     for (const d of liste) t.objectStore(s).put(d);
     // Projekt rutscht dadurch auf der Startseite nach oben
-    for (const p of pids) { const o = t.objectStore('projekte'), r = o.get(p); r.onsuccess = () => { if (r.result) { r.result.geaendert = jetzt; o.put(r.result); } }; }
+    for (const p of pids) { const o = t.objectStore('projekte'), r = o.get(p); r.onsuccess = () => { if (r.result) { r.result.stand = std(r.result); r.result.geaendert = jetzt; o.put(r.result); } }; }
   });
+  if (s !== 'einstellungen' || liste.some(d => !NUR_HIER(d.id))) beiAenderung.fn?.();
   return daten;
 }
-export const loesche = (s, id) => tx([s], 'readwrite', t => { t.objectStore(s).delete(id); });
+export const loesche = async (s, id) => { await tx([...new Set([s, 'einstellungen'])], 'readwrite', t => { t.objectStore(s).delete(id); vermerke(t, s, [id]); }); beiAenderung.fn?.(); };
 
 export async function loescheProjekt(id) {
   const stores = Object.keys(INDEX);
   const weg = await Promise.all(stores.map(async s => [s, (await wo(s, 'projektId', id)).map(x => x.id)]));
-  await tx(['projekte', ...stores], 'readwrite', t => { t.objectStore('projekte').delete(id); for (const [s, ids] of weg) for (const i of ids) t.objectStore(s).delete(i); });
+  await tx(['projekte', 'einstellungen', ...stores], 'readwrite', t => { t.objectStore('projekte').delete(id); vermerke(t, 'projekte', [id]); for (const [s, ids] of weg) { for (const i of ids) t.objectStore(s).delete(i); vermerke(t, s, ids); } });
+  beiAenderung.fn?.();
 }
 export function nachfahren(knoten, id) {
   const r = new Set([id]); let n;
@@ -57,28 +63,75 @@ export function nachfahren(knoten, id) {
 export async function loescheKnoten(k) {
   const [kn, ei, me, no, da] = await Promise.all(['knoten', 'eintraege', 'messungen', 'notizen', 'dateien'].map(s => wo(s, 'projektId', k.projektId)));
   const ids = nachfahren(kn, k.id);
-  await tx(['knoten', 'eintraege', 'messungen', 'notizen', 'dateien'], 'readwrite', t => {
+  await tx(['knoten', 'eintraege', 'messungen', 'notizen', 'dateien', 'einstellungen'], 'readwrite', t => {
+    vermerke(t, 'knoten', ids); vermerke(t, 'eintraege', ei.filter(e => ids.has(e.knotenId)).map(e => e.id)); vermerke(t, 'messungen', me.filter(m => ids.has(m.kreisId)).map(m => m.id));
     for (const i of ids) t.objectStore('knoten').delete(i);
     for (const e of ei) if (ids.has(e.knotenId)) t.objectStore('eintraege').delete(e.id);
     for (const m of me) if (ids.has(m.kreisId)) t.objectStore('messungen').delete(m.id);
     // Notizen und Dokumente bleiben beim Projekt erhalten
-    for (const [s, l] of [['notizen', no], ['dateien', da]]) for (const x of l) if (ids.has(x.knotenId)) t.objectStore(s).put({ ...x, knotenId: '' });
+    for (const [s, l] of [['notizen', no], ['dateien', da]]) for (const x of l) if (ids.has(x.knotenId)) t.objectStore(s).put({ ...x, knotenId: '', stand: Math.max(Date.now(), std(x) + 1) });
   });
+  beiAenderung.fn?.();
 }
 
 export async function einstellung(id, wert) {
   if (wert === undefined) return (await hole('einstellungen', id))?.wert;
-  await speichere('einstellungen', { id, wert });
+  const alt = await hole('einstellungen', id);
+  // Ordner werden einzeln abgeglichen: je Ordner Änderungszeit, gelöschte als Vermerk
+  if (id === 'planordner' && Array.isArray(wert)) { const vor = new Map((Array.isArray(alt?.wert) ? alt.wert : []).map(o => [o.id, o])), jetzt = Date.now(), roh = ({ stand, ...o }) => kanon(o);
+    wert = wert.map(o => { const a = vor.get(o.id); return a && roh(a) === roh(o) ? a : { ...o, stand: Math.max(jetzt, (a?.stand || 0) + 1) }; });
+    const da = new Set(wert.map(o => o.id)), weg = [...vor.keys()].filter(i => !da.has(i)); if (weg.length) await tx(['einstellungen'], 'readwrite', t => vermerke(t, 'ordner', weg)); }
+  await speichere('einstellungen', { id, wert, stand: alt && std(alt) });
+}
+
+// ---------- Abgleich mit anderen Geräten ----------
+export const kanon = x => JSON.stringify(x, (_, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+const ohneBlob = ({ blob, ...x }) => x, nachId = (a, b) => a.id < b.id ? -1 : 1, inhalt = x => { const { blob, geaendert, ...r } = x; return kanon(r); };
+const neuer = (a, b) => std(a) - std(b) || (inhalt(a) > inhalt(b) ? 1 : inhalt(a) < inhalt(b) ? -1 : 0);
+// Alles, was andere Geräte wissen müssen: Einträge ohne Dateiinhalte und Löschvermerke
+export async function schnappschuss() {
+  const roh = {}; await tx(STORES, 'readonly', t => { for (const s of STORES) { const r = t.objectStore(s).getAll(); r.onsuccess = () => { roh[s] = r.result; }; } });
+  const daten = {}, weg = {}; for (const e of roh.einstellungen) if (e.id.startsWith(WEG)) weg[e.id.slice(WEG.length)] = e.wert;
+  for (const s of STORES) daten[s] = (s === 'dateien' ? roh[s].map(ohneBlob) : s === 'einstellungen' ? roh[s].filter(e => !NUR_HIER(e.id) && e.id !== 'planordner') : roh[s]).sort(nachId);
+  const o = roh.einstellungen.find(e => e.id === 'planordner')?.wert; daten.ordner = (Array.isArray(o) ? [...o] : []).sort(nachId);
+  return { daten, weg };
+}
+// Übernimmt den fremden Stand in einem Zug. Alles wird erst beim Schreiben verglichen, damit gleichzeitige Eingaben nicht verloren gehen.
+export async function wendeAn(fern, blobs) {
+  const erg = { neu: 0, ohneInhalt: [] }, roh = {}; let offen = STORES.length;
+  await tx(STORES, 'readwrite', t => { for (const s of STORES) { const r = t.objectStore(s).getAll(); r.onsuccess = () => { roh[s] = r.result; if (!--offen) fuehreZusammen(t); }; } });
+  return erg;
+  function fuehreZusammen(t) {
+    const weg = {}, put = (s, x) => t.objectStore(s).put(x);
+    for (const e of roh.einstellungen) if (e.id.startsWith(WEG)) weg[e.id.slice(WEG.length)] = e.wert;
+    for (const [k, ts] of Object.entries(fern.weg || {})) if (Number.isFinite(ts) && ts > (weg[k] || 0)) { weg[k] = ts; put('einstellungen', { id: WEG + k, wert: ts }); }
+    const tot = (s, x) => (weg[`${s}:${x.id}`] || 0) >= std(x), gut = l => (Array.isArray(l) ? l : []).filter(x => istObj(x) && typeof x.id === 'string' && x.id);
+    for (const s of STORES) {
+      const lokal = new Map(roh[s].map(x => [x.id, x]));
+      for (const x of lokal.values()) if (!(s === 'einstellungen' && NUR_HIER(x.id)) && tot(s, x)) { t.objectStore(s).delete(x.id); lokal.delete(x.id); erg.neu++; }
+      for (const x of gut(fern.daten?.[s])) {
+        if (tot(s, x) || (s === 'einstellungen' && (NUR_HIER(x.id) || x.id === 'planordner'))) continue; const l = lokal.get(x.id), v = l ? neuer(x, l) : 1;
+        if (v <= 0) { if ((x.geaendert || 0) > (l.geaendert || 0)) put(s, { ...l, geaendert: x.geaendert }); continue; }
+        const y = l && (l.geaendert || 0) > (x.geaendert || 0) ? { ...x, geaendert: l.geaendert } : x;
+        if (s === 'dateien') { const blob = l?.blob || blobs.get(x.id); if (!blob) { erg.ohneInhalt.push(x); continue; } put(s, { ...y, blob }); } else put(s, y);
+        erg.neu++;
+      }
+    }
+    const alt = roh.einstellungen.find(e => e.id === 'planordner'), o = new Map(gut(alt?.wert).map(x => [x.id, x])), vor = kanon([...o.values()].sort(nachId));
+    for (const x of gut(fern.daten?.ordner)) if (typeof x.name === 'string' && (!o.has(x.id) || neuer(x, o.get(x.id)) > 0)) o.set(x.id, x);
+    const l = [...o.values()].filter(x => !((weg['ordner:' + x.id] || 0) >= (x.stand || 1))).sort(nachId);
+    if (kanon(l) !== vor) { put('einstellungen', { ...(alt || { id: 'planordner', erstellt: Date.now() }), wert: l, geaendert: Date.now() }); erg.neu++; }
+  }
 }
 
 // ---------- Export / Import ----------
-const zuB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+export const zuB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 function vonB64(s, mime) { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new Blob([a], { type: mime }); }
 
 export async function exportiere() {
   const d = {};
   for (const s of STORES) d[s] = await alle(s);
-  d.einstellungen = d.einstellungen.filter(e => e.id !== 'letzteSicherung');
+  d.einstellungen = d.einstellungen.filter(e => !NUR_HIER(e.id));
   const dateien = [];
   for (const { blob, ...x } of d.dateien) dateien.push({ ...x, b64: await zuB64(blob) });
   d.dateien = dateien;
@@ -109,11 +162,13 @@ export function pruefeImport(text) {
 }
 // 'ersetzen' = alles löschen und einspielen, 'ergaenzen' = je Eintrag gewinnt der neuere Stand
 export async function importiere(d, modus) {
+  const jetzt = Date.now(); d.einstellungen = d.einstellungen.filter(e => !NUR_HIER(e.id));
   await tx(STORES, 'readwrite', t => {
     for (const s of STORES) {
       const o = t.objectStore(s);
       if (modus === 'ersetzen') { o.clear(); for (const x of d[s]) o.put(x); }
-      else for (const x of d[s]) { const r = o.get(x.id); r.onsuccess = () => { if (!r.result || (x.geaendert || 0) > (r.result.geaendert || 0)) o.put(x); }; }
+      else for (const x of d[s]) { const r = o.get(x.id); r.onsuccess = () => { if (!r.result || std(x) > std(r.result)) o.put(r.result ? x : { ...x, stand: Math.max(jetzt, std(x)) }); }; } // Wiederhergestelltes gilt als neu, sonst würde ein alter Löschvermerk es wieder entfernen
     }
   });
+  beiAenderung.fn?.();
 }

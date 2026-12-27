@@ -57,7 +57,7 @@ export async function schrankbauSeite(oid, tab, modus) {
     ${hier.length ? h`<h2>${ordner.length ? 'Ohne Ordner' : 'Schaltpläne'}</h2>${planZeilen(hier, p)}` : ordner.length ? '' : leer('Hier kommen deine Schaltpläne hinein. Leg zuerst einen Ordner an, zum Beispiel für eine Maschine, oder füg gleich ein PDF hinzu. Die App liest Klemmen, Bauteile und Kabel daraus aus.')}
     <h2>Projekte und Schaltschränke</h2><a class="suchknopf" href="#/suche">${icon('suche')}Alles durchsuchen …</a><div class="kacheln ordner"><a class="kachel quer" href="#/projekte">${icon('projekte')}<span><b>Alle Projekte</b><small>${frei.filter(x => !x.fertig).length} in Arbeit, ${frei.filter(x => x.fertig).length} fertig</small></span></a></div>${sch.length ? h`<div class="kacheln ordner folge">${sch.map(s => h`<a class="kachel quer" href="#/s/${s.id}">${icon('schrank')}<span><b>${knotenName(s)}</b><small>${p.find(x => x.id === s.projektId)?.name} · ${kr(s.id) === 1 ? '1 Stromkreis' : `${kr(s.id)} Stromkreise`}</small></span></a>`)}</div>` : h`<p class="leise">Schaltschränke ohne Schaltplan-Ordner legst du in einem Projekt an.</p>`}
     <h2>Prüfen</h2><a class="kachel quer" href="#/protokolle">${icon('ok')}<span><b>Prüfprotokoll Schaltschrank</b><small>ausfüllen, unterschreiben, als PDF speichern</small></span></a>
-    <p class="leise">Die Pläne liegen nur auf diesem Gerät. Übertragen und sichern geht unter <a href="#/mehr/daten">Daten sichern</a>.</p>` };
+    <p class="leise">Dieselben Pläne auf Handy und PC? Das geht unter <a href="#/mehr/abgleich">Handy und PC abgleichen</a>.</p>` };
 }
 
 export const aktionen = {

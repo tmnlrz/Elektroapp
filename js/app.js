@@ -14,6 +14,7 @@ import * as PP from './protokoll.js';
 import * as S from './schrankbau.js';
 import * as L from './planlesen.js';
 import * as MS from './messstellen.js';
+import * as AB from './abgleich.js';
 import { beispielAnlegen } from './beispiel.js';
 
 const $ = id => document.getElementById(id);
@@ -25,7 +26,7 @@ async function start() {
   p.sort((a, b) => b.geaendert - a.geaendert);
   const jeKreis = new Map(); for (const m of me) jeKreis.set(m.kreisId, [...(jeKreis.get(m.kreisId) || []), m]);
   const auf = kn.filter(k => k.art === 'kreis' && jeKreis.has(k.id) && p.some(x => x.id === k.projektId)).map(k => ({ k, a: M.ampel(k, jeKreis.get(k.id)) })).filter(x => x.a.stufe >= 2).sort((a, b) => b.a.stufe - a.a.stufe || b.a.erster.ts - a.a.erster.ts).slice(0, 6);
-  const alt = me.length && (!sich || Date.now() - sich > 14 * 86400000);
+  const alt = !AB.einrichtung() && me.length && (!sich || Date.now() - sich > 14 * 86400000);
   const plaene = da.filter(d => d.plan && !ordner.some(o => o.id === d.ordner)).sort((a, b) => b.erstellt - a.erstellt);
   const kachel = (ziel, ic, titel, text) => h`<a class="startkachel f${FARBE[ziel.slice(2)] || 0}" href="${ziel}">${icon(ic)}<span><b>${titel}</b><small>${text}</small></span>${icon('pfeil')}</a>`;
   return { titel: 'Start', kopfAus: true, nach: S.planHandler, html: h`
@@ -35,7 +36,7 @@ async function start() {
       <section class="karte"><div class="kartenkopf"><h2>${icon('kreis')}Schnellzugriff</h2></div><div class="schnell"><button data-a="projekt">${icon('projekte')}<b>Neues Projekt</b></button><a href="#/messen">${icon('messen')}<b>Messwert eingeben</b></a><a href="#/check/motor">${icon('maschine')}<b>Motor prüfen</b></a><a href="#/rechner/fall">${icon('rechner')}<b>Spannungsfall</b></a></div></section></div>
     ${auf.length ? h`<h2>Das solltest du dir ansehen</h2><ul class="zeilen">${auf.map(({ k, a }) => h`<li><a href="#/k/${k.id}"><span class="kopfzeile">${M.marke(a)}<small>${datum(a.erster.ts)}</small></span><b>${a.erster.titel}</b><small>${p.find(x => x.id === k.projektId)?.name} › ${pfadText(kn, k)}</small></a></li>`)}</ul>` : ''}
     <h2>Letzte Projekte</h2>${frei().length ? h`<div class="kacheln breit">${frei().slice(0, 6).map(x => P.projektKachel(x, kn))}</div>` : alleP.length ? h`<p class="leise">Gerade ist nichts in Arbeit. <a href="#/projekte">Fertige Projekte ansehen</a></p>` : leer('Noch kein Projekt. Leg eins an oder schau dir das Beispiel an.', h`<button class="k2" data-a="beispiel">Beispielprojekt laden</button>`)}
-    ${alt ? h`<p class="hinweis">${sich ? `Letzte Sicherung: ${datum(sich)}.` : 'Du hast noch keine Sicherung.'} Die Daten liegen nur auf diesem Gerät. <a href="#/mehr/daten">Jetzt sichern</a></p>` : ''}` };
+    ${alt ? h`<p class="hinweis">${sich ? `Letzte Sicherung: ${datum(sich)}.` : 'Du hast noch keine Sicherung.'} <a href="#/mehr/daten">Jetzt sichern</a></p>` : ''}` };
 }
 
 // ---------- Suche ----------
@@ -59,23 +60,25 @@ async function mehr(tab) {
   const zurueck = '#/mehr';
   if (tab === 'grenzwerte') { const g = [...new Set(LIMITS.map(l => l.gruppe))]; return { titel: 'Grenzwerte', zurueck, html: h`<p class="hinweis">${NORMSTAND}</p><p class="leise">Tippe auf einen Wert, um ihn zu ändern. Die Diagnose rechnet sofort damit.</p>
     ${g.map(x => h`<section class="karte grenzwerte"><h2>${x}</h2>${LIMITS.filter(l => l.gruppe === x).map(l => { const e = l.id in K.eigene; return h`<div><button data-a="grenzwert" data-id="${l.id}"><span>${l.name}</span><b>${fmt(K.L[l.id])} ${l.einheit}</b></button><p><span class="status ${e ? 'eigen' : l.status}">${STATUS_TEXT[e ? 'eigen' : l.status]}</span> ${e ? `Vorgabe war ${fmt(l.wert)} ${l.einheit}.` : ''} ${l.url ? h`<a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.quelle}</a>` : l.quelle}${l.hinweis ? h`<br>${l.hinweis}` : ''}</p></div>`; })}</section>`)}<button class="k2" data-a="grenzwerteVorgabe">Alle auf Vorgabe zurücksetzen</button>` }; }
+  if (tab === 'abgleich') return AB.abgleichSeite();
   if (tab === 'daten') { const [sich, est, fest] = await Promise.all([db.einstellung('letzteSicherung'), navigator.storage?.estimate?.().catch(() => null), navigator.storage?.persisted?.().catch(() => false)]);
     return { titel: 'Daten sichern', zurueck, html: h`<section class="karte"><h2>Sicherung speichern</h2><p>Alle Projekte, Messungen, Notizen und Dokumente in einer Datei. Damit bringst du die Daten auch auf ein anderes Gerät.</p><p class="leise">Letzte Sicherung: ${sich ? datum(sich) : 'noch keine'}</p><button class="k1" data-a="export">${icon('laden')}Sicherung speichern</button></section>
       <section class="karte"><h2>Sicherung einspielen</h2><p>Ergänzen behält deine Daten, bei gleichen Einträgen gewinnt der neuere Stand. Ersetzen löscht vorher alles auf diesem Gerät.</p><label class="k2 datei">${icon('datei')}Datei auswählen<input type="file" id="import" accept=".json,application/json"></label></section>
-      <section class="karte"><h2>Speicher</h2><p>Die Daten liegen nur in diesem Browser auf diesem Gerät. Wer die Browserdaten löscht, löscht auch die Projekte.</p><p class="leise">${est ? `Belegt: ${groesse(est.usage || 0)}. ` : ''}Schutz vor automatischem Löschen: ${fest ? 'aktiv' : 'nicht aktiv'}</p>${fest ? '' : h`<button class="k2" data-a="schutz">Schutz einschalten</button>`}</section>`,
+      <section class="karte"><h2>Speicher</h2><p>Die Daten liegen in diesem Browser auf diesem Gerät${AB.einrichtung() ? ' und in deinem privaten GitHub-Speicher' : ''}. Wer die Browserdaten löscht, löscht auch die Projekte.</p><p class="leise">${est ? `Belegt: ${groesse(est.usage || 0)}. ` : ''}Schutz vor automatischem Löschen: ${fest ? 'aktiv' : 'nicht aktiv'}</p>${fest ? '' : h`<button class="k2" data-a="schutz">Schutz einschalten</button>`}</section>`,
       nach(el) { el.querySelector('#import').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) einspielen(f); }; } }; }
   if (tab === 'installieren') { const da = matchMedia('(display-mode: standalone)').matches; return { titel: 'App installieren', zurueck, html: h`${da ? h`<section class="karte befund okk"><h3>${icon('ok')} Läuft schon als App</h3></section>` : installation ? h`<button class="k1 voll" data-a="installieren">${icon('laden')}Jetzt installieren</button>` : ''}
-      <section class="karte"><h2>Android</h2><p>In Chrome oben rechts auf die drei Punkte, dann „App installieren“ oder „Zum Startbildschirm hinzufügen“.</p><h2>iPhone</h2><p>In Safari auf Teilen, dann „Zum Home-Bildschirm“.</p><h2>PC</h2><p>In Edge oder Chrome rechts in der Adresszeile auf das Installieren-Symbol. Die App bekommt dann ein eigenes Fenster und ein Symbol im Startmenü.</p></section><p class="leise">Nach dem ersten Öffnen läuft die App auch ohne Internet. Handy und PC haben getrennte Daten, übertragen geht über die Sicherung.</p>` }; }
+      <section class="karte"><h2>Android</h2><p>In Chrome oben rechts auf die drei Punkte, dann „App installieren“ oder „Zum Startbildschirm hinzufügen“.</p><h2>iPhone</h2><p>In Safari auf Teilen, dann „Zum Home-Bildschirm“.</p><h2>PC</h2><p>In Edge oder Chrome rechts in der Adresszeile auf das Installieren-Symbol. Die App bekommt dann ein eigenes Fenster und ein Symbol im Startmenü.</p></section><p class="leise">Nach dem ersten Öffnen läuft die App auch ohne Internet. Handy und PC haben getrennte Daten, bis du sie unter „Handy und PC abgleichen“ verbindest.</p>` }; }
   if (tab === 'info') return { titel: 'Sicherheit und Quellen', zurueck, html: h`<section class="karte"><h2>Was die Diagnose kann und was nicht</h2><ul><li>Sie vergleicht deine Messwerte untereinander und mit den eingestellten Werten.</li><li>Sie nennt mögliche Ursachen und sinnvolle nächste Messungen.</li><li>Eine Auffälligkeit ist ein Hinweis, keine Fehlerbestätigung.</li><li>„Nichts auffällig“ ist keine Freigabe und ersetzt keinen Prüfbefund.</li><li>Wenn der Ort aus den Messungen nicht bestimmbar ist, steht das dabei.</li></ul></section>
       <section class="karte"><h2>Fünf Sicherheitsregeln</h2><ol><li>Freischalten</li><li>Gegen Wiedereinschalten sichern</li><li>Spannungsfreiheit feststellen</li><li>Erden und kurzschließen</li><li>Benachbarte, unter Spannung stehende Teile abdecken oder abschranken</li></ol></section>
       <section class="karte"><h2>Normen</h2><p>${NORMSTAND}</p><p>Bei jedem Grenzwert steht die Quelle dabei. Der Normtext selbst wurde nicht eingesehen.</p><a class="k2" href="#/mehr/grenzwerte">Grenzwerte und Quellen</a></section>` };
-  return { titel: 'Mehr', html: h`<ul class="zeilen menue">${[['grenzwerte', 'Grenzwerte', 'Werte und Quellen ansehen oder ändern', 'messen'], ['daten', 'Daten sichern', 'Export, Import, Speicher', 'laden'], ['installieren', 'App installieren', 'auf Handy und PC', 'plus'], ['info', 'Sicherheit und Quellen', 'Was die Diagnose kann', 'info']].map(([a, b, c, i]) => h`<li><a href="#/mehr/${a}">${icon(i)}<span><b>${b}</b><small>${c}</small></span></a></li>`)}<li><button data-a="beispiel">${icon('projekte')}<span><b>Beispielprojekt laden</b><small>erfundene Daten zum Ausprobieren</small></span></button></li></ul><p class="leise">Elektro-App Version ${VERSION}</p>` };
+  return { titel: 'Mehr', html: h`<ul class="zeilen menue">${[['abgleich', 'Handy und PC abgleichen', AB.einrichtung() ? 'verbunden' : 'dieselben Daten auf allen Geräten', 'sync'], ['grenzwerte', 'Grenzwerte', 'Werte und Quellen ansehen oder ändern', 'messen'], ['daten', 'Daten sichern', 'Export, Import, Speicher', 'laden'], ['installieren', 'App installieren', 'auf Handy und PC', 'plus'], ['info', 'Sicherheit und Quellen', 'Was die Diagnose kann', 'info']].map(([a, b, c, i]) => h`<li><a href="#/mehr/${a}">${icon(i)}<span><b>${b}</b><small>${c}</small></span></a></li>`)}<li><button data-a="beispiel">${icon('projekte')}<span><b>Beispielprojekt laden</b><small>erfundene Daten zum Ausprobieren</small></span></button></li></ul><p class="leise">Elektro-App Version ${VERSION}</p>` };
 }
 async function einspielen(datei) {
   try {
     const { daten, ausgelassen, erstellt } = db.pruefeImport(await datei.text());
     const w = await dialog({ titel: 'Sicherung einspielen', ok: 'Einspielen', inhalt: h`<p>Vom ${datum(new Date(erstellt).getTime())}: Projekte: ${daten.projekte.length}, Messungen: ${daten.messungen.length}, Dokumente: ${daten.dateien.length}.${ausgelassen ? ` ${ausgelassen} beschädigte Einträge werden ausgelassen.` : ''}</p>`, felder: [{ k: 'modus', name: 'Wie einspielen?', typ: 'select', opt: [['ergaenzen', 'Ergänzen (nichts geht verloren)'], ['ersetzen', 'Ersetzen (löscht alles auf diesem Gerät)']] }] });
-    if (!w) return; if (w.modus === 'ersetzen' && !await frage('Wirklich alles ersetzen?', 'Alle Daten auf diesem Gerät werden gelöscht und durch die Sicherung ersetzt.', 'Alles ersetzen', true)) return;
+    if (!w) return; if (w.modus === 'ersetzen' && !await frage('Wirklich alles ersetzen?', 'Alle Daten auf diesem Gerät werden gelöscht und durch die Sicherung ersetzt.' + (AB.einrichtung() ? ' Der Abgleich mit deinen anderen Geräten wird dabei getrennt.' : ''), 'Alles ersetzen', true)) return;
+    if (w.modus === 'ersetzen') AB.trenne();
     await db.importiere(daten, w.modus); await ladeGrenzwerte(); meldung('Sicherung eingespielt'); neu();
   } catch (x) { meldung(x.message, true); }
 }
@@ -88,7 +91,7 @@ const eigene = {
   async grenzwert({ id }) { const l = LIMITS.find(x => x.id === id), w = await dialog({ titel: l.name, inhalt: h`<p class="leise">Vorgabe: ${fmt(l.wert)} ${l.einheit}. ${l.quelle}</p>`, felder: [{ k: 'w', name: 'Wert (leer = Vorgabe)', typ: 'zahl', einheit: l.einheit, wert: eingabe(Number(K.L[id].toPrecision(6))) }], pruefe: x => { if (x.w === 0) throw new Error('Der Wert muss größer als 0 sein.'); } }); if (!w) return; const e = { ...K.eigene }; if (w.w === undefined || Math.abs(w.w - l.wert) < l.wert * 1e-4) delete e[id]; else e[id] = w.w; await db.einstellung('grenzwerte', e); await ladeGrenzwerte(); neu(); },
   async grenzwerteVorgabe() { if (!await frage('Zurücksetzen?', 'Alle von dir geänderten Grenzwerte werden auf die Vorgabe gesetzt.', 'Zurücksetzen')) return; await db.einstellung('grenzwerte', {}); await ladeGrenzwerte(); neu(); }
 };
-const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...PP.aktionen, ...S.aktionen, ...L.aktionen, ...MS.aktionen, ...eigene };
+const AKTIONEN = { ...M.aktionen, ...P.aktionen, ...PP.aktionen, ...S.aktionen, ...L.aktionen, ...MS.aktionen, ...AB.aktionen, ...eigene };
 
 // ---------- Navigation ----------
 const NAV = [['', 'Start', 'start'], ['schrankbau', 'Schaltschrankbau', 'schrank', 'Schrank'], ['check', 'Messcheck', 'messen'], ['rechner', 'Rechner', 'rechner'], ['mehr', 'Mehr', 'mehr']];
@@ -106,7 +109,7 @@ async function zeige() {
   s ||= { titel: 'Nicht gefunden', html: leer('Diesen Eintrag gibt es nicht mehr.', h`<a class="k2" href="#/">Zum Start</a>`) };
   const y = scrollY, reiterX = document.querySelector('.reiter')?.scrollLeft || 0, bereich = BEREICH[weg] ?? weg;
   document.title = `${s.titel} – Elektro-App`; document.body.className = `f${s.farbe || FARBE[weg === 'pp' ? 'protokolle' : weg] || FARBE[bereich] || 0}`;
-  $('kopf').innerHTML = h`${s.zurueck ? h`<a class="zurueck" href="${s.zurueck}" aria-label="Zurück">${icon('zurueck')}</a>` : ''}<div><h1>${s.titel}</h1>${s.unter ? h`<p>${s.unter}</p>` : ''}</div><span class="version">v${VERSION}</span>`.s;
+  $('kopf').innerHTML = h`${s.zurueck ? h`<a class="zurueck" href="${s.zurueck}" aria-label="Zurück">${icon('zurueck')}</a>` : ''}<div><h1>${s.titel}</h1>${s.unter ? h`<p>${s.unter}</p>` : ''}</div><span class="version"><span id="sync">${AB.standZeichen()}</span>v${VERSION}</span>`.s;
   $('kopf').classList.toggle('start', !!s.kopfAus);
   $('nav').innerHTML = h`<a class="logo" href="#/">${icon('kreis')}<span>Elektro-App<small>Schaltschrankbau</small></span></a>${NAV.map(([z, t, i, k]) => h`<a class="f${FARBE[z]}" href="#/${z}" ${z === bereich ? h`aria-current="page"` : ''}>${icon(i)}${k ? h`<span class="lang">${t}</span><span class="kurzname">${k}</span>` : h`<span>${t}</span>`}</a>`)}`.s;
   $('inhalt').innerHTML = s.html.s; s.nach?.($('inhalt'));
@@ -123,7 +126,8 @@ document.addEventListener('click', async e => {
 });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installation = e; });
 
-ladeGrenzwerte().catch(x => meldung('Der Speicher ist nicht verfügbar (privater Modus?): ' + x.message, true)).finally(zeige);
+ladeGrenzwerte().catch(x => meldung('Der Speicher ist nicht verfügbar (privater Modus?): ' + x.message, true)).finally(async () => { await zeige(); AB.einschalten(); });
+addEventListener('abgleich-stand', () => { const s = $('sync'); if (s) s.innerHTML = String(AB.standZeichen()); });
 if ('serviceWorker' in navigator && isSecureContext) {
   const hatte = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').catch(x => console.warn('Offline-Modus nicht verfügbar', x));
