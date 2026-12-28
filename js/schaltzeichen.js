@@ -139,10 +139,21 @@ export function leiteUm(bl, w, selbst = -1) {
 // Bauteile, deren beide Anschlüsse durch Leitungen direkt verbunden sind. Sie können nichts mehr bewirken.
 export function ueberbrueckt(z) { const r = []; z.blaetter.forEach((bl, i) => bl.teile.forEach((e, k) => { const d = def(e); for (const [a, b] of d?.paar || []) { const p = pins(e); if (netzVon(bl, p[a]).has(p[b].join())) { r.push({ e, blatt: i, i: k, text: `${e.n || d.name}${e.a?.[a] ? ` ${e.a[a]}-${e.a[b]}` : ''} ist durch eine Leitung überbrückt und hat keine Wirkung. Die Leitung läuft über das Bauteil: anklicken und wegziehen oder „Anders abbiegen“.` }); break; } } })); return r; }
 // Setzt man ein Zeichen auf eine durchgehende Leitung, wird sie dazwischen aufgetrennt
+const einbau = e => { const d = def(e), q = d ? pins(e) : []; return (d?.paar || (q.length === 2 ? [[0, 1]] : [])).filter(([i, j]) => q[i][0] === q[j][0] && q[i][1] !== q[j][1]); };
+// Rastet ein Zeichen in eine senkrechte Leitung ein und trennt sie auf. klick: e steht mit dem oberen Anschluss am Klickpunkt, soll aber mittig hin.
+// Liefert 'drin', 'eng' (Leitung getroffen, aber zu wenig Platz) oder ''.
+export function setzeEin(bl, e, klick) {
+  const pa = einbau(e); if (!pa.length) return ''; const q = pins(e), st = bl.leit.flatMap(strecken).filter(s => s[0][0] === s[1][0]), breit = Math.max(...pa.map(([i]) => q[i][0])) - e.x, halb = klick ? Math.abs(q[pa[0][0]][1] - q[pa[0][1]][1]) / 2 : 0, mx = klick ? breit / 2 : 0;
+  const punkte = [...bl.teile.filter(x => x !== e && def(x)).flatMap(pins), ...bl.leit.flatMap(w => [w.a, w.b])], passt = (a, b) => st.some(s => auf(a, s) && auf(b, s)) && !punkte.some(x => auf(x, [a, b]) && !gleich(x, a) && !gleich(x, b));
+  let best = null, wert = Infinity; for (let dx = klick ? -breit - R : -R; dx <= R; dx += R) for (let dy = klick ? -4 * R : -2 * R; dy <= 2 * R; dy += R) { const k = Math.abs(dx + mx) * 2 + Math.abs(dy + halb); if (k < wert && pa.every(([i, j]) => passt([q[i][0] + dx, q[i][1] + dy], [q[j][0] + dx, q[j][1] + dy]))) { wert = k; best = [dx, dy]; } }
+  if (best) { e.x += best[0]; e.y += best[1]; trenneLeitung(bl, e); return 'drin'; }
+  return pa.length === 1 && st.some(s => auf([q[pa[0][0]][0], q[pa[0][0]][1] + (klick ? 0 : R)], s)) ? 'eng' : '';
+}
+export const einbaubar = t => einbau({ t, x: 0, y: 0 }).length > 0;
 export function trenneLeitung(bl, e) {
-  for (const [i, j] of def(e)?.paar || []) { const [a, b] = [pins(e)[i], pins(e)[j]];
+  for (const [i, j] of einbau(e)) { const [a, b] = [pins(e)[i], pins(e)[j]];
     bl.leit = bl.leit.flatMap(w => { const st = strecken(w), k = st.findIndex(s => s[0][0] === s[1][0] && auf(a, s) && auf(b, s)); if (k < 0) return [w];
-      const [s, z] = st[k], runter = s[1] < z[1]; return [...st.slice(0, k), [s, runter ? a : b], [runter ? b : a, z], ...st.slice(k + 1)].filter(([u, v]) => !gleich(u, v)).map(([u, v]) => ({ a: [...u], b: [...v], v: false })); }); }
+      const [s, z] = st[k], runter = s[1] < z[1]; return [...st.slice(0, k), [s, runter ? a : b], [runter ? b : a, z], ...st.slice(k + 1)].filter(([u, v]) => !gleich(u, v)).map(([u, v], n) => ({ a: [...u], b: [...v], v: false, ...(w.f ? { f: w.f } : {}), ...(w.q && !n ? { q: w.q } : {}) })); }); }
 }
 // Verschiebt ein Zeichen, angeschlossene Leitungsenden gehen mit
 export function verschiebe(bl, e, dx, dy) { const vor = pins(e), alt = bl.leit.map(strecken), neu = bl.leit.flatMap((w, i) => vor.some(q => gleich(q, w.a) || gleich(q, w.b)) ? [i] : []); versetze(bl, e, vor, dx, dy); zieheNach(bl, alt, neu); }
