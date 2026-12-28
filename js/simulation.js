@@ -47,10 +47,14 @@ export class Simulation {
     // Gleiche Klemme oder gleicher Verweis auf mehreren Blättern ist derselbe Punkt
     this.gleich = []; const g = new Map(); for (const x of this.teile) { const k = x.e.t === 'klemme' && x.e.n ? `k${x.e.n}:${x.e.a?.[0]}` : x.e.t === 'verweis' && x.e.n && !/^blatt/i.test(x.e.n) ? 'v' + x.e.n : x.e.t === 'potenzial' && x.e.n && !spannungVon(x.e.n) ? 'p' + x.e.n : null; if (!k) continue; if (x.e.t === 'potenzial') this.unbekannt.add(x.e.n); if (g.has(k)) this.gleich.push([g.get(k), x.p[0]]); else g.set(k, x.p[0]); }
     for (const x of this.teile) { if (x.e.t === 'motor') x.stern = this.n++; if (SPULEN.includes(x.e.t)) this.rel[x.e.n] ||= { an: false, out: false, seit: 0, t: x.e.t, zeit: Number(x.e.z) > 0 ? Number(x.e.z) : 5 }; }
-    // Klemmen, die L1, L2, L3, N oder PE heißen, gelten als Einspeisung, wenn es dieses Potenzial sonst nirgends gibt.
-    // Je Name nur die erste angeschlossene, damit eine Abgangsklemme keine Spannung ins Netz zurückspeist.
-    const PN = n => { const k = String(n || '').trim().toUpperCase(); return k === 'L' ? 'L1' : ['L1', 'L2', 'L3', 'N', 'PE'].includes(k) ? k : ''; }, da = new Set(this.teile.flatMap(x => x.e.t === 'potenzial' ? [PN(x.e.n)] : x.e.t === 'erde' ? ['PE'] : (EIN[x.e.t] || []))); this.klemmQ = new Map();
-    for (const x of this.teile) { const k = x.e.t === 'klemme' ? PN(x.e.a?.[0]) : ''; if (!k || da.has(k) || !this.draht.some(d => d.a === x.p[0] || d.b === x.p[0])) continue; da.add(k); this.klemmQ.set(x.e, k); }
+    // Klemmen, die L1, L2, L3, N oder PE heißen, gelten als Einspeisung, wenn sie sonst von keiner Einspeisung erreicht werden,
+    // auch nicht über Kontakte. Eine Abgangsklemme hinter einem Schütz speist damit keine Spannung ins Netz zurück.
+    const PN = n => { const k = String(n || '').trim().toUpperCase(); return k === 'L' ? 'L1' : ['L1', 'L2', 'L3', 'N', 'PE'].includes(k) ? k : ''; }; this.klemmQ = new Map();
+    const nach = new Map(), rein = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) (nach.get(p) || nach.set(p, []).get(p)).push(q); }, erreicht = new Set(), lauf = p => { const o = [p]; while (o.length) { const q = o.pop(); if (erreicht.has(q)) continue; erreicht.add(q); o.push(...(nach.get(q) || [])); } };
+    for (const d of this.draht) rein(d.a, d.b); for (const [a, b] of this.gleich) rein(a, b);
+    for (const x of this.teile) { const t = x.e.t; if (SPULEN.includes(t) || LAST[t]) continue; for (const [a, b] of t === 'sanft' ? [[0, 3], [1, 4], [2, 5]] : ['fi2', 'fils', 'ls2'].includes(t) ? [[0, 1], [2, 3]] : ['fi4', 'ls4'].includes(t) ? [[0, 1], [2, 3], [4, 5], [6, 7]] : ['amperemeter', 'stromwandler'].includes(t) ? [[0, 1]] : def(x.e).paar || []) rein(x.p[a], x.p[b]); }
+    for (const x of this.teile) { const t = x.e.t; if (t === 'potenzial' ? spannungVon(x.e.n) : t === 'erde' || EIN[t] || t === 'batterie') x.p.forEach(lauf); else if (['trafo', 'netzteil', 'gleichrichter'].includes(t)) x.p.slice(2).forEach(lauf); else if (t === 'fu') x.p.slice(3, 6).forEach(lauf); }
+    for (const x of this.teile) { const k = x.e.t === 'klemme' ? PN(x.e.a?.[0]) : ''; if (!k || erreicht.has(x.p[0]) || !this.draht.some(d => d.a === x.p[0] || d.b === x.p[0])) continue; this.klemmQ.set(x.e, k); lauf(x.p[0]); }
     if (this.n > 900) throw new Error('Der Plan ist für die Simulation zu groß.');
   }
   // Schaltzustand: betätigt im Sinn von "anders als gezeichnet"
