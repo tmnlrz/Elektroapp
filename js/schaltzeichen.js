@@ -118,6 +118,21 @@ export function knoten(bl) {
   const kl = bl.teile.filter(e => e.t === 'klemme' || e.t === 'potenzial').map(e => [e.x, e.y]);
   return [...z.values()].filter(([q, n]) => n > 2 && !kl.some(p => gleich(p, q))).map(([q]) => q);
 }
+// Alle Punkte (Anschlüsse, Leitungsenden), die über Leitungen direkt mit p verbunden sind. ohne = Leitung, die nicht zählt
+export function netzVon(bl, p, ohne = -1) {
+  const st = bl.leit.map(strecken), pk = [...bl.teile.filter(def).flatMap(pins), ...bl.leit.flatMap((w, i) => i === ohne ? [] : [w.a, w.b])], da = new Set([p.join()]), offen = [p];
+  while (offen.length) { const q = offen.pop(); st.forEach((s, i) => { if (i === ohne || !s.some(x => auf(q, x))) return; for (const x of pk) if (!da.has(x.join()) && s.some(y => auf(x, y))) { da.add(x.join()); offen.push(x); } }); } return da;
+}
+// Sucht für eine Leitung den besten Weg: nicht über fremde Anschlüsse, nicht durch Bauteile, möglichst kurz und mit wenig Ecken
+export function leiteUm(bl, w, selbst = -1) {
+  const eigen = new Set([...netzVon(bl, w.a, selbst), ...netzVon(bl, w.b, selbst)]), teile = bl.teile.filter(def), punkte = [...teile.flatMap(pins), ...bl.leit.flatMap((v, i) => i === selbst ? [] : [v.a, v.b])].filter(q => !gleich(q, w.a) && !gleich(q, w.b)), andere = bl.leit.flatMap((v, i) => i === selbst ? [] : strecken(v)), box = teile.map(e => { const b = def(e).box; return [e.x + b[0] + 3, e.y + b[1] + 3, e.x + b[2] - 3, e.y + b[3] - 3]; });
+  const preis = v => { const s = strecken(v); let k = s.length * 8; for (const [a, b] of s) { const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]); k += (x1 - x0 + y1 - y0) / 20; for (const q of punkte) if (auf(q, [a, b])) k += eigen.has(q.join()) ? 30 : 5000; for (const q of box) if (y1 >= q[1] && y0 <= q[3]) k += x1 >= q[0] && x0 <= q[2] ? 200 : x1 >= q[0] - 16 && x0 <= q[2] + 16 ? 45 : 0;
+      for (const [c, d] of andere) { const u0 = Math.min(c[0], d[0]), u1 = Math.max(c[0], d[0]), o0 = Math.min(c[1], d[1]), o1 = Math.max(c[1], d[1]); if (x0 === x1 && u0 === u1 && x0 === u0 && Math.min(y1, o1) > Math.max(y0, o0) || y0 === y1 && o0 === o1 && y0 === o0 && Math.min(x1, u1) > Math.max(x0, u0)) k += 25; else if (x0 === x1 && o0 === o1 && u0 < x0 && u1 > x0 && y0 < o0 && y1 > o0 || y0 === y1 && u0 === u1 && o0 < y0 && o1 > y0 && x0 < u0 && x1 > u0) k += 4; } } return k; };
+  const { m, ...ohne } = w, wahl = [{ ...ohne }, { ...ohne, v: !ohne.v }]; for (let y = 60; y <= 760; y += R) wahl.push({ ...ohne, v: true, m: y }); for (let x = 60; x <= 1140; x += R) wahl.push({ ...ohne, v: false, m: x });
+  let best = null, wert = Infinity; for (const v of wahl) { const k = preis(v); if (k < wert) { wert = k; best = v; } } return best;
+}
+// Bauteile, deren beide Anschlüsse durch Leitungen direkt verbunden sind. Sie können nichts mehr bewirken.
+export function ueberbrueckt(z) { const r = []; z.blaetter.forEach((bl, i) => bl.teile.forEach((e, k) => { const d = def(e); for (const [a, b] of d?.paar || []) { const p = pins(e); if (netzVon(bl, p[a]).has(p[b].join())) { r.push({ e, blatt: i, i: k, text: `${e.n || d.name}${e.a?.[a] ? ` ${e.a[a]}-${e.a[b]}` : ''} ist durch eine Leitung überbrückt und hat keine Wirkung. Die Leitung läuft über das Bauteil: anklicken und wegziehen oder „Anders abbiegen“.` }); break; } } })); return r; }
 // Setzt man ein Zeichen auf eine durchgehende Leitung, wird sie dazwischen aufgetrennt
 export function trenneLeitung(bl, e) {
   for (const [i, j] of def(e)?.paar || []) { const [a, b] = [pins(e)[i], pins(e)[j]];
@@ -145,8 +160,22 @@ export function schiebeLeitung(bl, i, f, dx, dy) {
   const m = f.lage + (f.waag ? dy : dx); bl.leit[i] = { ...w, v: f.waag, m }; for (const x of f.anhang) bl.leit[x.j][x.k] = f.waag ? [x.q[0], m] : [m, x.q[1]];
 }
 // Kennzeichen ändern. Bei Spule oder Motorschutz ziehen die zugehörigen Kontakte mit. Liefert die Zahl der mitgeänderten Stellen.
+// Einheitliche Schreibweise: k1, K 1 und -k1 werden zu -K1, sonst fänden sich Spule und Kontakt nicht
+export const kennzeichen = (e, neu) => { const n = String(neu ?? '').trim(); if (!def(e)?.kz) return n; const k = n.replace(/\s+/g, '').toUpperCase(); return /^-?\d*[A-Z]{1,3}\d/.test(k) ? (k[0] === '-' ? k : '-' + k) : n; };
+export function normiere(z) { let c = 0; for (const b of z.blaetter) for (const e of b.teile) if (e.n) { const k = kennzeichen(e, e.n); if (k !== e.n) { e.n = k; c++; } } return c; }
+// Gibt es das Kennzeichen schon? 'verbinden' = gehört vermutlich zum selben Gerät, 'doppelt' = zwei eigenständige Geräte mit gleichem Namen
+export function partner(z, e, n) {
+  const d = def(e); if (!d?.kz || e.t === 'klemme' || n === e.n) return null; const l = z.blaetter.flatMap((b, i) => b.teile.filter(x => x !== e && x.n === n && def(x) && x.t !== 'klemme').map(x => ({ e: x, blatt: i }))); if (!l.length) return null;
+  const haupt = l.find(x => def(x.e).eig), sps = ['spse', 'spsa']; return { art: d.eig && haupt && d.kz !== 'S' && !(sps.includes(e.t) && sps.includes(haupt.e.t)) ? 'doppelt' : 'verbinden', zahl: l.length, ...(haupt || l[0]), fremd: !!(d.folgt && haupt && SPULEN.includes(haupt.e.t) && ['spulev', 'spuler'].includes(d.folgt) && haupt.e.t !== d.folgt) };
+}
+export function freiesKennzeichen(z, e) { const k = def(e).kz, re = new RegExp(`^-${k}(\\d+)$`); return `-${k}${Math.max(0, ...z.blaetter.flatMap(b => b.teile).filter(x => x !== e).map(x => Number(re.exec(x.n || '')?.[1] || 0))) + 1}`; }
+// Ist die Kontaktnummer am selben Gerät schon vergeben, die nächste freie nehmen. Liefert true, wenn geändert.
+export function freieNummern(z, e) {
+  const d = def(e), zi = d?.zi || { schliesser: '34', oeffner: '12' }[d?.art]; if (!zi || e.t === 'ueberlastk') return false; const andere = z.blaetter.flatMap(b => b.teile).filter(x => x !== e && x.n === e.n && def(x)), da = new Set(andere.flatMap(x => x.a || [])); if (!(e.a || []).some(x => x && da.has(x))) return false;
+  const erste = new Set([...da].filter(x => /^\d\d$/.test(x)).map(x => x[0])); let o = 1; while (erste.has(String(o)) && o < 9) o++; e.a = [...zi].map(x => o + x); return true;
+}
 export function benenne(z, e, neu) {
-  const alt = e.n, d = def(e); let n = neu.trim(); if (d?.kz && /^\d*[A-Z]{1,3}\d/.test(n)) n = '-' + n; e.n = n; if (!alt || alt === n || !d?.eig) return 0;
+  const alt = e.n, d = def(e), n = kennzeichen(e, neu); e.n = n; if (!alt || alt === n || !d?.eig) return 0;
   const alle = z.blaetter.flatMap(b => b.teile).filter(x => x !== e && x.n === alt && def(x)); if (alle.some(x => def(x).eig && x.t === e.t)) return 0; const mit = alle.filter(x => def(x).folgt); for (const x of mit) x.n = n; return mit.length;
 }
 
@@ -171,12 +200,30 @@ export function rahmen(z, i, name) {
   const s = z.sign; f.push(l(430, 768, 430, 820), t(438, 780, s?.name ? `Unterschrift: ${s.name}` : 'Unterschrift', 9)); if (s?.zug?.length) { for (const q of s.zug) { const u = []; for (let j = 0; j + 1 < q.length; j += 2) u.push([440 + zahl(q[j]) * 108, 782 + zahl(q[j + 1]) * 36]); if (u.length === 1) u.push([u[0][0] + 1, u[0][1]]); f.push(['p', u]); } f.push(t(634, 815, new Date(zahl(s.ts)).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric' }), 9, 'end')); if (s.alt) f.push(t(634, 803, 'danach geändert', 8, 'end')); }
   return f;
 }
+// Wo sitzen die Kontakte einer Spule? { H: [...], S: [...], O: [...] } mit Angaben wie 1/C3 (Blatt/Feld)
+export function kontaktOrte(z, n) {
+  const r = { H: [], S: [], O: [] }; z.blaetter.forEach((b, i) => { b.teile.forEach((e, k) => { const d = def(e); if (!d || e.n !== n || !SPULEN.includes(d.folgt)) return; const wo = `${i + 1}/${adresseVon(b, { i: k })}`; if (/^haupt/.test(e.t)) r.H.push(wo); else if (e.t === 'wechsler') { r.S.push(wo); r.O.push(wo); } else r[d.art === 'oeffner' ? 'O' : 'S'].push(wo); }); }); return r;
+}
+// Zusätze, die sich aus der Zeichnung ergeben: HSÖ-Tabelle unter jeder Spule, gestrichelte Verbindung zwischen Kontakten desselben Tasters
+export function beiwerk(z, i) {
+  const f = [], bl = z.blaetter[i], SB = 33, ZH = 11;
+  for (const e of bl.teile) { if (!SPULEN.includes(e.t) || !e.n) continue; const o = kontaktOrte(z, e.n), zl = Math.max(o.H.length, o.S.length, o.O.length); if (!zl) continue; const hh = 14 + zl * ZH + 3, unten = 764 - hh, daneben = e.y + 60 > unten - 4, x = Math.min(1160 - 3 * SB, Math.max(40, daneben ? e.x + 30 : e.x - 1.5 * SB)), y = daneben ? Math.min(e.y, unten) : unten;
+    f.push(r(x, y, 3 * SB, hh), l(x, y + 14, x + 3 * SB, y + 14), l(x + SB, y, x + SB, y + hh), l(x + 2 * SB, y, x + 2 * SB, y + hh)); if (!daneben) f.push(t(x - 5, y + 11, e.n, 10, 'end', true)); [['H', o.H], ['S', o.S], ['Ö', o.O]].forEach(([k, q], s) => { f.push(t(x + SB * (s + 0.5), y + 11, k, 10, 'middle', true)); q.forEach((w, j) => f.push(t(x + SB * (s + 0.5), y + 23 + j * ZH, w, 9, 'middle'))); }); }
+  const g = new Map(); for (const e of bl.teile) if (def(e)?.kz === 'S' && e.n) { const k = e.n + '|' + e.y; g.set(k, [...(g.get(k) || []), e]); }
+  // Weitere Kontakte desselben Tasters an anderer Stelle oder auf anderen Blättern
+  // Linie nur, wenn nichts dazwischen steht, sonst Verweis
+  const paar = new Map(), dran = (a, b) => paar.get(a)?.has(b), merk = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) (paar.get(p) || paar.set(p, new Set()).get(p)).add(q); };
+  for (const q of g.values()) { q.sort((a, b) => a.x - b.x); for (let k = 1; k < q.length; k++) { const [a, b] = [q[k - 1], q[k]]; if (!bl.teile.some(x => x !== a && x !== b && def(x) && x.y + def(x).box[1] < a.y + 34 && x.y + def(x).box[3] > a.y + 24 && x.x + def(x).box[2] > a.x && x.x + def(x).box[0] - 40 < b.x)) merk(a, b); } }
+  for (const e of bl.teile) { const d = def(e); if (d?.kz !== 'S' || !e.n) continue; const wo = z.blaetter.flatMap((b, j) => b.teile.flatMap((x, k) => x !== e && x.n === e.n && def(x)?.kz === 'S' && !dran(e, x) ? [`${j + 1}/${adresseVon(b, { i: k })}`] : [])); if (wo.length) f.push(t(e.x + d.box[0] - 6, e.y + (d.box[1] + d.box[3]) / 2 + (e.b ? 25 : 17), '› ' + wo.slice(0, 3).join(', '), 9, 'end')); }
+  for (const q of g.values()) { q.sort((a, b) => a.x - b.x); for (let k = 1; k < q.length; k++) { const a = q[k - 1], b = q[k], x0 = a.x + (def(a).art === 'oeffner' ? 5 : -6), x1 = b.x + def(b).box[0]; if (dran(a, b) && x1 > x0 + 6) f.push(str(x0, a.y + 29, x1, b.y + 29)); } }
+  return f;
+}
 const n1 = x => Math.round(zahl(x) * 10) / 10;
 export const svg = f => f.map(q => q[0] === 't' ? `<text x="${n1(q[1])}" y="${n1(q[2])}" font-size="${n1(q[4])}" text-anchor="${q[5]}"${q[6] ? ' font-weight="700"' : ''}${q[7] ? ` data-feld="${q[7]}"` : ''}>${esc(q[3])}</text>` : q[0] === 'r' ? `<rect x="${n1(q[1])}" y="${n1(q[2])}" width="${n1(q[3])}" height="${n1(q[4])}"/>` : q[0] === 'p' ? `<polyline points="${q[1].map(a => a.map(n1).join()).join(' ')}"/>` : q[0] === 'f' ? `<polygon points="${q[1].map(a => a.map(n1).join()).join(' ')}"/>` : `<line x1="${n1(q[1])}" y1="${n1(q[2])}" x2="${n1(q[3])}" y2="${n1(q[4])}"${q[0] === 'd' ? ' stroke-dasharray="6 4"' : ''}/>`).join('');
 export const mini = k => { const [a, b, c, d] = ZEICHEN[k].box; return h`<svg class="mini" viewBox="${a - 6} ${b - 6} ${c - a + 12} ${d - b + 12}" aria-hidden="true">${roh(svg(ZEICHEN[k].z()))}</svg>`; };
 export function zeichnungPdf(z, name) {
   const d = new Pdf(name, true), s = d.B / B, u = f => { for (const q of f) { if (q[0] === 't') { const g = q[4] * s, b = breite(q[3], g, q[6]); d.text(q[1] * s - (q[5] === 'end' ? b : q[5] === 'middle' ? b / 2 : 0), q[2] * s, q[3], g, { fett: q[6] }); } else if (q[0] === 'r') d.kasten(q[1] * s, q[2] * s, q[3] * s, q[4] * s, 1.1); else if (q[0] === 'p') d.zug(q[1].map(a => a.map(x => x * s)), 1.1); else if (q[0] === 'f') d.flaeche(q[1].map(a => a.map(x => x * s))); else d.linie(q[1] * s, q[2] * s, q[3] * s, q[4] * s, 1.1, q[0] === 'd'); } };
-  z.blaetter.forEach((bl, i) => { if (i) d.neueSeite(); u(rahmen(z, i, name)); const ad = aderFarben(bl); bl.leit.forEach((w, j) => { const q = weg(w).map(a => a.map(x => x * s)), dick = ad[j].gg ? 1.6 : 1.1; d.farbe(ad[j].f); d.zug(q, dick, ad[j].n && [NSTRICH[0].map(x => x * s), 0]); if (ad[j].gg) { d.farbe('#f5d327'); d.zug(q, dick, [GELB[0].map(x => x * s), 0]); } d.farbe('#000000'); u(drahtText(w)); }); u(knoten(bl).map(([x, y]) => punkt(x, y))); for (const e of bl.teile) u(formen(e, bl)); for (const x of bl.texte) u([t(x.x, x.y, x.s, x.g || 14)]); });
+  z.blaetter.forEach((bl, i) => { if (i) d.neueSeite(); u(rahmen(z, i, name)); const ad = aderFarben(bl); bl.leit.forEach((w, j) => { const q = weg(w).map(a => a.map(x => x * s)), dick = ad[j].gg ? 1.6 : 1.1; d.farbe(ad[j].f); d.zug(q, dick, ad[j].n && [NSTRICH[0].map(x => x * s), 0]); if (ad[j].gg) { d.farbe('#f5d327'); d.zug(q, dick, [GELB[0].map(x => x * s), 0]); } d.farbe('#000000'); u(drahtText(w)); }); u(knoten(bl).map(([x, y]) => punkt(x, y))); u(beiwerk(z, i)); for (const e of bl.teile) u(formen(e, bl)); for (const x of bl.texte) u([t(x.x, x.y, x.s, x.g || 14)]); });
   return d.blob();
 }
 
@@ -216,7 +263,7 @@ export function fehlerListe(z) {
       if (e.t === 'klemme') { const k = `${n}:${e.a?.[0]}`; kon.set(k, (kon.get(k) || 0) + 1); if (kon.get(k) === 2) m.push(`${wo}: Die Klemme ${k} gibt es doppelt.`); continue; }
       for (const [a, b] of d.paar || []) { const u = `${e.a?.[a] || ''}-${e.a?.[b] || ''}`; if (u === '-') continue; const k = n + ' ' + u; kon.set(k, (kon.get(k) || 0) + 1); if (kon.get(k) === 2) m.push(`${wo}: Der Kontakt ${u} von ${n} ist doppelt verwendet.`);
         const x = Number(e.a?.[a]) % 10; if (d.art && x && (d.art === 'oeffner' ? ![1, 5].includes(x) : ![3, 7].includes(x))) m.push(`${wo}: ${n} ${u} ist als ${d.art === 'oeffner' ? 'Öffner' : 'Schließer'} gezeichnet, die Nummer passt üblicherweise nicht dazu.`); } } });
-  z.blaetter.forEach((bl, i) => { for (const e of bl.teile) if (SPULEN.includes(def(e)?.folgt) && e.n && !spule.has(e.n) && !z.blaetter.some(b => b.teile.some(q => SPULEN.includes(q.t) && q.n === e.n))) { m.b = i; m.i = bl.teile.indexOf(e); m.push(`Blatt ${i + 1}: Zu ${e.n} ist keine Spule gezeichnet.`); spule.add(e.n); } });
+  z.blaetter.forEach((bl, i) => { for (const e of bl.teile) if (SPULEN.includes(def(e)?.folgt) && e.n && !spule.has(e.n) && !z.blaetter.some(b => b.teile.some(q => def(q)?.kz === 'S' && q.n === e.n)) && !z.blaetter.some(b => b.teile.some(q => SPULEN.includes(q.t) && q.n === e.n))) { m.b = i; m.i = bl.teile.indexOf(e); m.push(`Blatt ${i + 1}: Zu ${e.n} ist keine Spule gezeichnet.`); spule.add(e.n); } });
   return m.l;
 }
 
@@ -226,7 +273,9 @@ export function beschrifte(z, e, zuletzt) {
   if (e.t === 'potenzial') { const f = ['L1', 'L2', 'L3', 'N', 'PE', '+24 V', '0 V'], da = alle.filter(x => x.t === 'potenzial').map(x => x.n); e.n = f.find(x => !da.includes(x)) || 'L1'; return e; } if (e.t === 'verweis') e.n = 'Blatt 2'; if (!d.kz) return e;
   if (e.t === 'klemme') { e.n = alle.filter(x => x.t === 'klemme').at(-1)?.n || '-X1'; const nr = alle.filter(x => x.t === 'klemme' && x.n === e.n).map(x => parseInt(x.a?.[0], 10) || 0); e.a = [String(Math.max(0, ...nr) + 1)]; return e; }
   if (SPULEN.includes(e.t) && e.t !== 'spule' && e.t !== 'spules') e.z = e.t === 'spuleb' ? 1 : 5;
-  if (d.folgt) { const s = alle.filter(x => d.folgt === 'spule' ? ['spule', 'spuleb', 'spules'].includes(x.t) : x.t === d.folgt); e.n = (zuletzt && s.some(x => x.n === zuletzt) ? zuletzt : s.at(-1)?.n) || `-${d.kz}1`; } else { const re = new RegExp(`^-${d.kz}(\\d+)$`), nr = alle.map(x => Number(re.exec(x.n || '')?.[1] || 0)); e.n = `-${d.kz}${Math.max(0, ...nr) + 1}`; }
+  if (d.folgt) { const s = alle.filter(x => d.folgt === 'spule' ? ['spule', 'spuleb', 'spules'].includes(x.t) : x.t === d.folgt); e.n = (zuletzt && s.some(x => x.n === zuletzt) ? zuletzt : s.at(-1)?.n) || alle.find(x => def(x).folgt === d.folgt && x.n && !alle.some(y => y.n === x.n && def(y).eig))?.n || freiesKennzeichen(z, e); } else { const re = new RegExp(`^-${d.kz}(\\d+)$`), nr = alle.map(x => Number(re.exec(x.n || '')?.[1] || 0)); e.n = `-${d.kz}${Math.max(0, ...nr) + 1}`; }
+  // Spule oder Motorschutz nach dem Kontakt gesetzt: den Namen des Kontakts nehmen, der noch kein Gerät hat
+  if (SPULEN.includes(e.t) || e.t === 'ueberlast3') { const passt = x => { const q = def(x).folgt; return q && (q === e.t || (q === 'spule' && ['spuleb', 'spules'].includes(e.t))); }, w = alle.find(x => passt(x) && x.n && !alle.some(y => y.n === x.n && def(y).eig)); if (w) e.n = w.n; }
   if (d.zi) { const da = new Set(alle.filter(x => x.n === e.n).flatMap(x => x.a || []).filter(x => /^\d\d$/.test(x)).map(x => x[0])); let o = 1; while (da.has(String(o)) && o < 9) o++; e.a = [...d.zi].map(x => o + x); }
   return e;
 }

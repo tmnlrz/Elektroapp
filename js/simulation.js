@@ -1,7 +1,7 @@
 // Simulation eines gezeichneten Schaltplans: rechnet Spannungen und Ströme in einem Widerstandsnetz aus.
 // Vereinfacht: feste Ersatzwiderstände, keine Anlaufströme, keine Leitungslängen, keine Schaltzeiten. Zum Verstehen, nicht zum Auslegen.
 // Spannungen sind Dreiergruppen [Realteil, Imaginärteil, Gleichanteil], damit Wechsel-, Dreh- und Gleichstrom zusammen gehen.
-import { def, pins, weg, SPULEN } from './schaltzeichen.js';
+import { def, pins, weg, SPULEN, normiere, ueberbrueckt } from './schaltzeichen.js';
 import { fmt } from './calc.js';
 
 const W3 = Math.sqrt(3) / 2, G_DRAHT = 100, G_LECK = 1e-8, KURZ = 100, FLUSS = 1e-4;
@@ -21,7 +21,8 @@ export const bedienbar = t => TASTER.includes(t) ? 'taster' : RAST.includes(t) ?
 // Fehlersuche: spielt die Schaltung durch und meldet, was sicher nicht gehen kann. Einträge: { text, blatt, i }
 export function pruefeSchaltung(z) {
   const m = [], neu = () => { const s = new Simulation(z); s.tick(); return s; }; let s; try { s = neu(); } catch (x) { return [{ text: x.message, blatt: 0 }]; } const ort = x => ({ blatt: x.i, i: z.blaetter[x.i].teile.indexOf(x.e) });
-  if (!s.netz().fest.size) return [{ text: 'Es gibt keine Einspeisung. Ohne sie bekommt nichts Spannung, zum Beispiel „Einspeisung 230 V“ oder ein Potenzial L1 und N setzen.', blatt: 0 }];
+  for (const x of ueberbrueckt(z)) m.push({ text: x.text, blatt: x.blatt, i: x.i });
+  if (!s.netz().fest.size) return [...m,{ text: 'Es gibt keine Einspeisung. Ohne sie bekommt nichts Spannung, zum Beispiel „Einspeisung 230 V“ oder ein Potenzial L1 und N setzen.', blatt: 0 }];
   for (const n of s.unbekannt) { const x = s.teile.find(q => q.e.t === 'potenzial' && q.e.n === n); m.push({ text: `Das Potenzial „${n}“ kennt die App nicht, es hat keine Spannung.`, ...ort(x) }); }
   const kurz = q => q.kurz || q.meld.find(y => /Kurzschluss|FI|an ihm vorbei/.test(y.t))?.t, wo = q => { const x = q.k.find(y => y.x && betrag(y.I || NULL) > KURZ)?.x || q.teile.find(y => q.aus[y.e.n]); return x ? { blatt: x.i, i: z.blaetter[x.i].teile.indexOf(x.e) } : { blatt: 0 }; }, sofort = kurz(s); if (sofort) m.push({ text: `Sofort beim Einschalten: ${sofort}`, ...wo(s) });
   for (const x of s.verbraucher()) { if (s.zustand(x.e).an) continue; const w = s.kurz ? { art: '' } : s.warum(x); if (['keinWeg', 'gleich'].includes(w.art)) m.push({ text: `${x.e.n || def(x.e).name}: ${w.text}`, ...ort(x) }); const v = s.zustand(x.e); if (v.warn && v.text) m.push({ text: `${x.e.n || def(x.e).name}: ${v.text}`, ...ort(x) }); }
@@ -33,7 +34,7 @@ export function pruefeSchaltung(z) {
 
 export class Simulation {
   constructor(z) {
-    this.z = z; this.t = 0; this.bet = {}; this.aus = {}; this.rel = {}; this.akt = new Map(); this.sps = new Map(); this.meld = []; this.kurz = ''; this.unbekannt = new Set();
+    normiere(z); this.z = z; this.t = 0; this.bet = {}; this.aus = {}; this.rel = {}; this.akt = new Map(); this.sps = new Map(); this.meld = []; this.kurz = ''; this.unbekannt = new Set();
     this.punkt = new Map(); this.n = 0; this.draht = []; this.teile = []; this.name = [];
     const kn = (i, q) => { const k = i + '|' + q[0] + ',' + q[1]; if (!this.punkt.has(k)) this.punkt.set(k, this.n++); return this.punkt.get(k); };
     z.blaetter.forEach((bl, i) => {
@@ -50,8 +51,8 @@ export class Simulation {
   }
   // Schaltzustand: betätigt im Sinn von "anders als gezeichnet"
   betaetigt(e) {
-    const r = this.rel[e.n], d = def(e), t = e.t; if (SCHUTZ.includes(t)) return !this.aus[e.n || this.schluessel(e)]; if (t === 'ueberlastk') return !!this.aus[e.n]; if (TASTER.includes(t) || RAST.includes(t)) return !!this.bet[e.n || this.schluessel(e)];
-    if (d?.folgt && r) return /[vr]$/.test(t) && t !== 'wechsler' ? r.out : ['spuleb', 'spules'].includes(r.t) ? r.out : r.an; return false;
+    const r = this.rel[e.n], d = def(e), t = e.t; if (SCHUTZ.includes(t)) return !this.aus[e.n || this.schluessel(e)]; if (t === 'ueberlastk') return !!this.aus[e.n]; if (r && d?.kz === 'S') return ['spuleb', 'spules'].includes(r.t) ? r.out : r.an; if (TASTER.includes(t) || RAST.includes(t)) return !!this.bet[e.n || this.schluessel(e)];
+    if (d?.folgt && r) return /[vr]$/.test(t) && t !== 'wechsler' ? r.out : ['spuleb', 'spules'].includes(r.t) ? r.out : r.an; return !!(d?.folgt && e.n && this.bet[e.n]); // Kontakt mit dem Namen eines Tasters schaltet mit ihm
   }
   schluessel(e) { return '#' + this.teile.find(x => x.e === e)?.id; }
   bediene(e, an) { const k = e.n || this.schluessel(e), b = bedienbar(e.t); if (b === 'taster') this.bet[k] = an; else if (!an) return; else if (b === 'rast') this.bet[k] = !this.bet[k]; else if (b === 'schutz' || b === 'ausloesen') { this.aus[k] = !this.aus[k]; this.kurz = ''; } this.stabil = false; }
